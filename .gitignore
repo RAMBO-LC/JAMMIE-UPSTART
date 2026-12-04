@@ -1,0 +1,23 @@
+# OS & Editor
+.DS_Store
+.obsidian/
+.life-os.json
+
+# Environment & Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Dependencies & Build
+node_modules/
+dist/
+build/
+.next/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Logs
+*.log
