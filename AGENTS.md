@@ -77,3 +77,11 @@ Use relative links and Obsidian wikilinks for notes. Update the dashboard when p
 
 ## Completion checklist
 Before calling the project ready, confirm that the demo covers the three product parts, safe refusal/handoff, memory updates, and operator visibility; research claims are honest and traceable; setup steps work as documented if verification was requested; the business case distinguishes evidence from hypotheses; and submission materials reflect the latest PPT instructions. Report remaining gaps plainly.
+
+## Differentiation standard
+- Do not stop at the obvious pitch of “AI chatbot + dashboard.” For each brainstorm, map the baseline most teams could build, then identify a specific operator/customer failure that remains unsolved and a product mechanism that addresses it.
+- Generate multiple distinct concepts, pressure-test novelty, feasibility in hackathon time, user value, evidence, safety, and demoability, then choose one coherent wedge. Avoid claiming market-first or unique status without competitor research.
+- Current proposed wedge: **Saturday Promise Ledger**. Every customer-facing commitment (availability, eligibility, timing, cancellation, or preference) has a visible source, status, and owner. Changes to party size/date/weather invalidate affected checks; unsupported answers become an owned human follow-up. Customer trip intent and deal-breakers help shape the response, while the ledger makes clear what is fact, remembered preference, pending check, or human-confirmed promise.
+- Build the differentiator into the interaction and data model, not just branding or copy. The interface should make the evidence trail, stale checks, unresolved questions, and next owner visible in the same workflow.
+- Treat Bucketlistt onboarding questions observed by the user (trip motivations, trip-ruiners, LinkedIn, gender, date of birth, and budget) as a research lead, not permission to collect all of those fields. The prototype should use only the minimum fictional, purpose-relevant preferences; avoid sensitive or unnecessary profile data.
+- Validate this wedge with operator interviews and a demo task. If operators do not value commitment traceability, revise it rather than defending it as innovation for its own sake.
