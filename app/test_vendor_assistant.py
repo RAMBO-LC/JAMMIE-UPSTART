@@ -72,6 +72,17 @@ class Demo(unittest.TestCase):
             db.execute("UPDATE slots SET paused=1 WHERE product='splash-jump'")
         self.assertIn("0 seats",self.ask("availability")["answer"])
 
+    def test_rafting_and_camping(self):
+        for product,price,meal in [("rocks-raft","1,500","Lunch is not included"),("rocks-camp","2,200","dinner and breakfast")]:
+            with self.subTest(product=product):
+                self.assertIn(price,self.ask("cost","rocks",product)["answer"])
+                self.assertIn(meal,self.ask("khana milega","rocks",product)["answer"])
+        self.assertTrue(self.ask("food","rocks","")["escalate"])
+        self.ask("8 people","rocks","rocks-raft")
+        self.assertIn("group of 1 fits",self.ask("check slots")["answer"])
+        self.assertEqual(self.ask("double charged","rocks","rocks-raft")["intent"],"payment")
+        self.assertTrue(self.ask("refund milega","rocks","rocks-camp")["escalate"])
+
     def test_vendor_scope(self):
         with self.assertRaises(error.HTTPError) as failure: self.ask("price",product="raft")
         self.assertEqual(failure.exception.code,400)

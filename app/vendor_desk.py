@@ -4,9 +4,9 @@ import re
 import uuid
 import vendor_assistant
 
-VENDORS = {"okghumo": "OkGhumo", "ridge": "Ridgeline Adventures", "splash":"Splash Bungy (mock)"}
-MOCK_OWNERS = {"splash-jump":"splash"}
-PRIMARY = {"okghumo":"raft","ridge":"ridge-jump","splash":"splash-jump"}
+VENDORS = {"okghumo": "OkGhumo", "ridge": "Ridgeline Adventures", "splash":"Splash Bungy (mock)", "rocks":"River Rocks Adventure (mock)"}
+MOCK_OWNERS = {"splash-jump":"splash", "rocks-raft":"rocks", "rocks-camp":"rocks"}
+PRIMARY = {"okghumo":"raft","ridge":"ridge-jump","splash":"splash-jump","rocks":"rocks-raft"}
 RIDGE = {"ridge-jump", "glide", "zip", "balloon", "landour-trek", "nakki-birds", "nahargarh-ride", "shivpuri-raft"}
 
 CHANNELS = ("WhatsApp", "Telegram")
