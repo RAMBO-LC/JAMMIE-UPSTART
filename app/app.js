@@ -50,29 +50,12 @@ const faq=[
  ['What happens if my departure is cancelled?','My trips marks the booking as cancelled and opens a follow-up with the operator. You can also browse the remaining departures.']
 ];
 function home(){
-  const activities = [...new Set(db.products.map(p=>p.category))];
-  const activityLinks = activities.map(c=>'<a href="'+browseUrl('category',c)+'">'+escape(c)+'</a>').join('');
-  const destinations = Object.entries(cities).map(([city,img])=>
-    '<a class="city" href="'+browseUrl('city',city)+'" aria-label="Explore '+city+'">'+photo(img,city)+'</a>'
-  ).join('');
-  return `<section class="encore-hero"><div class="wrap hero-spread">
-    <div class="hero-copy"><h1>Where to<br><i>next?</i></h1>
-    <p>Find your next outdoor adventure in India. Pick an experience and check seats with the people who run it.</p>
-    <a class="discover-button" href="#explore">Explore experiences <span aria-hidden="true">↗</span></a></div>
-    <a class="hero-photo" href="${browseUrl('category','Paragliding')}" aria-label="Explore paragliding">
-      <img src="assets/hero.avif" alt="A paraglider flying between snowy peaks" fetchpriority="high">
-      <span>Explore paragliding ↗</span></a>
-    </div></section>
-    <nav aria-label="Browse activities" class="activity-index"><div class="wrap">${activityLinks}</div></nav>
-    <section class="wrap section">${heading('Featured experiences','<a class="link" href="#explore">View all ↗</a>')}
-    <div class="grid">${db.products.slice(0,4).map(p=>detailLink(p)).join('')}</div></section>
-    <section class="encore-destinations"><div class="wrap section">${heading('Explore by destination')}
-    <div class="rail">${destinations}</div></div></section>
-    <section class="wrap section">${heading('On foot or by bike','<a class="link" href="#explore">Browse all ↗</a>')}
-    <div class="grid">${db.products.filter(p=>['Trekking','Heritage Walk','Birdwatching','Cycling'].includes(p.category)).map(p=>detailLink(p)).join('')}</div></section>
-    <section class="wrap section help-layout"><div><h2>Before you book</h2>
-    <a class="text-action" href="#guide">Ask Encore Guide ↗</a></div>
-    <div class="faq">${faq.map(([q,a])=>'<details><summary>'+q+'</summary><p>'+a+'</p></details>').join('')}</div></section>`;
+  return '<section class="hero"><div class="wrap"><h1>Hand-picked experiences for <s>tourists</s><br><em>Explorers</em></h1></div></section>'+
+  '<section class="destination-band section"><div class="wrap">'+heading("Explore India’s best destinations")+'<div class="rail">'+Object.entries(cities).map(([c,img])=>'<a class="city" href="'+browseUrl('city',c)+'" aria-label="Explore '+c+'">'+photo(img,c,false)+'</a>').join('')+'</div></div></section>'+
+  '<section class="wrap section">'+heading('Featured experiences','<a class="link" href="#explore">View all →</a>')+'<div class="grid">'+db.products.slice(0,4).map(p=>detailLink(p)).join('')+'</div></section>'+
+  '<aside class="wrap feature"><h2>Find a departure that fits your group.</h2><button data-do="chat">Ask Encore Guide ↗</button></aside>'+
+  '<section class="wrap section">'+heading('Choose your adventure','<a class="link" href="#explore">View all →</a>')+'<div class="grid">'+db.products.slice(4).map(p=>detailLink(p,true)).join('')+'</div></section>'+
+  '<section class="wrap section faq">'+heading('Frequently asked questions')+faq.map(([q,a])=>'<details><summary>'+q+'</summary><p>'+a+'</p></details>').join('')+'</section>';
 }
 function options(values,selected){return values.map(v=>'<option '+(v===selected?'selected':'')+' value="'+escape(v)+'">'+escape(v)+'</option>').join('');}
 function explore(){
@@ -182,9 +165,10 @@ function persistThread(){
   store('threads-'+visitor,threads);
 }
 function enterThread(id,experienceId){
-  const source=activeVendor || previousVendor;
+  const source=activeVendor || previousVendor || saved('last-vendor-'+visitor,'');
   if(activeVendor) previousVendor=activeVendor;
   activeVendor=id;
+  if(id) store('last-vendor-'+visitor,id);
   store('last-thread-'+visitor,id);
   const thread=threads[id];
   history=thread?.messages || [];
@@ -193,8 +177,9 @@ function enterThread(id,experienceId){
   $('#chat-vendor').value=id;
   updateChatIdentity();
   if(thread?.channel && [...$('#reply-route').options].some(o=>o.value===thread.channel)) $('#reply-route').value=thread.channel;
-  if(id && source && source!==id && !thread?.messages.some(m=>m.who==='me')){
-    const last=threads[source]?.messages.slice().reverse().find(m=>m.who==='me');
+  if(id && source && source!==id){
+    const vendorNames=Object.values(db.vendors).map(name=>name.toLowerCase());
+    const last=threads[source]?.messages.slice().reverse().find(m=>m.who==='me' && !vendorNames.includes(m.text.toLowerCase()));
     if(last) copyOffer={source,text:last.text};
   }
   if(!history.length) say(id?db.profiles[id].greeting:'Welcome to Encore Guide. What experience would you like to explore?');
@@ -237,8 +222,7 @@ function drawChat(){
     tab.onclick=()=>{if(!sendingChat)switchVendor(id);};
     tabs.append(tab);
   }
-  $('#copy-query').hidden=!copyOffer;
-  if(copyOffer) $('#copy-preview').textContent='Copy your question from '+db.vendors[copyOffer.source]+'? “'+copyOffer.text+'”';
+  showCopyOffer();
   const log=$('#messages');
   log.innerHTML=history.map(m=>'<div class="bubble '+(m.who==='me'?'me':'')+'">'+(m.who==='me'?'':'<small>'+escape(m.sender||'Booking desk')+'</small><br>')+escape(m.text)+(m.link&&/^#(trips|explore|experience)(\?|$)/.test(m.link.href)?'<a class="chat-link" href="'+escape(m.link.href)+'">'+escape(m.link.label)+' →</a>':'')+'</div>').join('');
   history.forEach((message,index)=>{
@@ -278,6 +262,10 @@ async function openChat(pageState){
       if(row.product)thread.experience=row.product;
     }
   }
+  if(!previousVendor && !saved('last-vendor-'+visitor,'')){
+    const last=records.messages.slice().reverse().find(row=>row.vendor && JSON.parse(row.content).who==='me');
+    if(last) previousVendor=last.vendor;
+  }
   const listing=route()==='experience'?product(params().get('id')):null;
   $('#chat-vendor').replaceChildren(new Option('Encore Guide',''),...Object.entries(db.vendors).map(([id,name])=>new Option(name,id)));
   const last=saved('last-thread-'+visitor,'');
@@ -294,6 +282,7 @@ async function openChat(pageState){
   }else{
     dialog.removeAttribute('role');dialog.showModal();$('#message').focus();
   }
+  showCopyOffer();
   $('#messages').scrollTop=$('#messages').scrollHeight;
 }
 function isSeatEnquiry(query) {
@@ -432,7 +421,21 @@ async function switchVendor(id, experienceId=''){
 
 }
 $('#accept-copy').onclick=()=>{if(copyOffer && !sendingChat){const question=copyOffer.text;copyOffer=null;drawChat();sendChat(question);}};
-$('#decline-copy').onclick=()=>{copyOffer=null;drawChat();};
+function showCopyOffer(){
+  const dialog=$('#copy-query');
+  if(!copyOffer || !$('#chat').open){
+    if(dialog.open) dialog.close();
+    return;
+  }
+  $('#copy-title').textContent='Ask '+db.vendors[activeVendor]+' too?';
+  $('#copy-preview').textContent='Share this question from your conversation with '+db.vendors[copyOffer.source]+'.';
+  $('#copy-question').textContent=copyOffer.text;
+  if(!dialog.open) dialog.showModal();
+}
+function dismissCopy(){copyOffer=null;showCopyOffer();$('#message').focus();}
+$('#decline-copy').onclick=dismissCopy;
+$('#copy-query').oncancel=e=>{e.preventDefault();dismissCopy();};
+$('#chat').addEventListener('close',()=>{if(!$('#chat').open){copyOffer=null;showCopyOffer();}});
 $('#reply-route').onchange=persistThread;
 $('#chat-vendor').onchange=()=>switchVendor($('#chat-vendor').value).catch(e=>notice(e.message));
 $('.skip').onclick=e=>{e.preventDefault();$('#main').focus();};

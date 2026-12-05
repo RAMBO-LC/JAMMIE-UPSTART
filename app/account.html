@@ -12,28 +12,31 @@
   <header><div class="wrap mast"><a href="/" aria-label="Storefront"><strong class="encore-wordmark" aria-label="Encore">E N C O R E</strong></a></div></header>
   <main class="account-panel">
     <nav class="account-roles" aria-label="Account type"><a id="customer-account" href="/account.html">Customer</a><a id="vendor-account" href="/account.html?role=vendor">Vendor</a></nav>
-    <h1 id="title">Your account</h1><p id="description">Loading account settings…</p>
+    <nav id="auth-mode" aria-label="Sign-in options" hidden><button type="button" id="create-mode">Create account</button><button type="button" id="login-mode">Sign in</button></nav>
+    <small id="progress" aria-live="polite"></small><h1 id="title">Your account</h1><p id="description">Loading account settings…</p>
     <form id="credentials" class="stack" hidden>
       <label class="field">Email address<input name="email" type="email" autocomplete="email" required></label>
-      <label class="field">Password<input name="password" type="password" autocomplete="new-password" required></label>
+      <label class="field" for="account-password">Password</label>
+      <div class="password-row"><input id="account-password" name="password" type="password" autocomplete="new-password" aria-describedby="password-help" required><button id="show-password" type="button" aria-label="Show password" aria-pressed="false">Show</button></div>
+      <small id="password-help">Use at least 6 characters.</small>
       <button class="primary" id="submit-email">Create account</button>
-      <button type="button" id="toggle">Already registered? Sign in</button>
       <button type="button" id="reset-password" hidden>Reset password</button>
     </form>
-    <section class="stack" id="email-step" hidden><button class="primary" id="email-done">I verified my email</button><button id="demo-email" hidden>Open local demo verification email</button><button id="resend">Send verification email again</button></section>
+    <section class="stack" id="email-step" hidden><button class="primary" id="email-done">I verified my email</button><button id="resend">Send verification email again</button></section>
     <form class="stack" id="phone-step" hidden>
-      <label class="field">Mobile number with country code<input name="phone" type="tel" autocomplete="tel" placeholder="+91…" pattern="[+][1-9][0-9]{7,14}" required></label>
+      <label class="field">Mobile number with country code<input name="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" aria-describedby="sms-info" required></label>
       <p id="sms-info">Google will use this number for account verification. Carrier SMS charges may apply.</p>
       <div id="captcha"></div><button class="primary">Send verification code</button>
     </form>
-    <form class="stack" id="code-step" hidden><label class="field">Six-digit verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label><button class="primary">Verify number</button><button type="button" id="demo-code" hidden>View local demo SMS</button><button type="button" id="change-phone">Change number or resend code</button></form>
+    <form class="stack" id="code-step" hidden><label class="field">Six-digit verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label><button class="primary">Verify number</button><button type="button" id="change-phone">Change number or resend code</button></form>
     <form class="stack" id="vendor-step" hidden>
       <label class="field">Business invitation code<input name="invite" autocomplete="off" maxlength="128" required></label>
       <button class="primary">Activate my workspace</button>
-      <button type="button" id="demo-workspace" hidden>Use the OkGhumo demo workspace</button>
+
     </form>
     <button id="workspace-retry" hidden>Retry workspace lookup</button>
     <p id="status" role="status" aria-live="polite"></p>
+    <button id="retry-settings" type="button" hidden>Check connection again</button>
     <a id="continue" class="primary" href="/" hidden>Continue to adventures</a>
     <button id="signout" hidden>Sign out</button>
   </main>

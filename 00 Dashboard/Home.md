@@ -22,7 +22,7 @@
 | Customer discovery | Browse 15 fictional experiences in five destinations. Open Encore Guide from the navigation, select a vendor card, and continue the same conversation from an experience page or the full-page chat. |
 | Operator AI Desk | Save an approved answer, see which customer questions reached a human, and reply to an individual enquiry with its trip context. The reply appears in the customer's conversation and My trips. |
 | Seats and booking | Check a departure against shared inventory, apply its age rule, confirm a fictional booking and view the bill. The operator seat dashboard focuses on one primary experience per workspace. |
-| Accounts and notifications | The local Firebase emulator supports traveller and vendor signup. WhatsApp resolution jobs and delivery tracking have a simulated provider walkthrough. |
+| Accounts and notifications | Signup requires hosted Firebase with verified email and phone. The local emulator preview displays an account-unavailable screen. Hosted signup and vendor activation await live verification. Signed WhatsApp enquiries, vendor answers, operator replies and delivery tracking passed local provider simulations. A mobile browser check verified the question-sharing popup on first and repeat vendor switches. |
 
 [Open the guest storefront](http://127.0.0.1:8787/) · [Open Encore Guide](http://127.0.0.1:8787/#guide) · [Open AI Desk](http://127.0.0.1:8787/business.html)
 

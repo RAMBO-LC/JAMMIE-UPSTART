@@ -3,6 +3,7 @@ window.encoreSession = (async () => {
   const response = await fetch('/api/auth-config');
   if (!response.ok) throw Error('Account settings could not be loaded.');
   const config = await response.json();
+  if (config.emulator && location.pathname === '/account.html') return {config};
   if (config.mode !== 'firebase') {
     const entry = document.querySelector('.account-entry');
     if (entry && config.signupUrl) {
@@ -31,7 +32,7 @@ window.aidexFetch = async (path, options = {}) => {
   if (!auth) return fetch(path, options);
   const user = auth.currentUser;
   function goToAccount() {
-    location.replace('/account.html?' + new URLSearchParams({next:location.pathname + location.search + location.hash}));
+    location.replace('/account.html?' + new URLSearchParams({mode:'signin',next:location.pathname + location.search + location.hash}));
   }
   if (!user?.emailVerified || !user.phoneNumber) {
     goToAccount();

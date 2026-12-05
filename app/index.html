@@ -10,13 +10,23 @@
 </head>
 <body class="marketplace">
   <a class="skip" href="#main">Skip to content</a>
-  <header><div class="wrap mast"><a href="#home" aria-label="Encore home"><strong class="encore-wordmark" aria-label="Encore">E N C O R E</strong></a>
-      <a class="discovery-nav" href="#explore">Discover</a>
-      <a class="guide-nav" href="#guide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.5-.7L3 21l1.7-5a8.5 8.5 0 1 1 15.3-4.5Z"/><path d="M8 10h8m-8 4h5"/></svg>Encore Guide</a>
+  <header>
+    <div class="desk-strip">
+      <a class="guide-nav" href="#guide">Encore Guide ↗</a>
+      <span>Fictional booking demo</span>
+    </div>
+    <div class="wrap mast"><a href="#home" aria-label="Encore home"><strong class="encore-wordmark" aria-label="Encore">E N C O R E</strong></a>
       <form id="search" role="search"><input id="query" aria-label="Search activities or destinations" placeholder="Search activities or destinations" maxlength="100"><button aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg></button></form>
       <a class="account-entry" href="/account.html">Account</a>
       <a class="trips" href="#trips"><svg viewBox="0 0 24 24"><path d="M3 4h3l2 12h11l2-8H7"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg>My trips</a>
     </div>
+    <nav id="shortcuts" aria-label="Browse activities">
+      <a href="#explore?category=Bungee"><img src="assets/nav-bungee.avif" alt="">Bungee</a>
+      <a href="#explore?category=Rafting"><img src="assets/nav-rafting.avif" alt="">Rafting</a>
+      <a href="#explore?category=Paragliding"><img src="assets/nav-paragliding.avif" alt="">Paragliding</a>
+      <a href="#explore?category=Hot+Air+Balloon"><img src="assets/nav-balloon.png" alt="">Hot Air Balloon</a>
+      <a href="#explore?category=Zipline"><img src="assets/nav-zipline.avif" alt="">Zipline</a>
+    </nav>
   </header>
   <main><div id="main" tabindex="-1"><div class="wrap loading">Loading adventures…</div></div>
   <div id="chat-surface">
@@ -32,15 +42,20 @@
         </aside>
         <div class="chat-stream">
           <div id="messages" role="log" aria-label="Messages" aria-live="polite"></div>
-          <section id="copy-query" hidden><p id="copy-preview"></p><button id="accept-copy">Copy and ask</button><button id="decline-copy">Start fresh</button></section>
           <div id="suggestions"></div>
           <form id="chat-form"><input id="message" maxlength="500" placeholder="Ask about your trip…" aria-label="Message the booking desk" required><button class="primary">Send</button></form>
         </div>
       </div>
     </dialog>
   </div>
+  <dialog id="copy-query" aria-labelledby="copy-title" aria-describedby="copy-preview">
+    <h2 id="copy-title">Ask the next vendor?</h2>
+    <p id="copy-preview"></p>
+    <blockquote id="copy-question"></blockquote>
+    <div class="copy-actions"><button id="accept-copy" class="primary">Copy and ask</button><button id="decline-copy" autofocus>Continue without copying</button></div>
+  </dialog>
   </main>
-  <footer><div class="wrap footer"><a href="#home" aria-label="Encore home"><strong class="encore-wordmark" aria-label="Encore">E N C O R E</strong></a><nav aria-label="Footer"><a href="#explore">Experiences</a><a href="#trips">My trips</a><a href="#guide">Encore Guide</a><a href="/business.html">Operator dashboard</a><a href="/account.html?role=vendor">Vendor signup</a></nav><small>Encore · Fictional booking demo</small></div></footer>
+  <footer><div class="wrap footer"><a href="#home" aria-label="Encore home"><strong class="encore-wordmark" aria-label="Encore">E N C O R E</strong></a><nav aria-label="Footer"><a class="discovery-nav" href="#explore">Experiences</a><a href="#trips">My trips</a><a href="#guide">Encore Guide</a><a href="/business.html">Operator dashboard</a><a href="/account.html?role=vendor">Vendor signup</a></nav><small>Encore · Fictional booking demo</small></div></footer>
   <button class="launcher" data-do="chat"><svg viewBox="0 0 24 24"><path d="M4 13v-2a8 8 0 0 1 16 0v5a3 3 0 0 1-3 3h-3"/><rect x="3" y="10" width="4" height="6" rx="2"/><rect x="17" y="10" width="4" height="6" rx="2"/></svg>Encore</button>
   <div id="notice" role="status"></div>
 </body>

@@ -57,6 +57,10 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS wa_recipients(ticket TEXT PRIMARY KEY, recipient TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS wa_jobs(ticket TEXT PRIMARY KEY, recipient TEXT NOT NULL, business TEXT NOT NULL, context TEXT NOT NULL, question TEXT NOT NULL, reply TEXT NOT NULL, status TEXT DEFAULT 'queued', provider_id TEXT);
     """)
+    db.execute("CREATE TABLE IF NOT EXISTS wa_inbound(message_id TEXT PRIMARY KEY)")
+    for table in ("wa_jobs", "wa_recipients"):
+        if "service_until" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN service_until INTEGER")
     if "due_at" not in {r["name"] for r in db.execute("PRAGMA table_info(tickets)")}:
         db.execute("ALTER TABLE tickets ADD COLUMN due_at TEXT")
     if "kind" not in {r["name"] for r in db.execute("PRAGMA table_info(answers)")}:
@@ -240,7 +244,7 @@ def handle(db,data,products,clean):
             deadline=datetime.now(timezone(timedelta(hours=5,minutes=30))).replace(hour=23,minute=59,second=59,microsecond=0)
             db.execute("UPDATE tickets SET due_at=? WHERE id=?",(deadline.isoformat(),ticket_id))
             if channel=="WhatsApp" and data.get("_wa_recipient"):
-                db.execute("INSERT INTO wa_recipients VALUES(?,?)",(ticket_id,data["_wa_recipient"]))
+                db.execute("INSERT INTO wa_recipients(ticket,recipient) VALUES(?,?)",(ticket_id,data["_wa_recipient"]))
                 reply += " We’ll also send the resolution to your linked WhatsApp."
         return {"answer":match["answer"] if match else None,"reply":reply,"ref":ref}
 

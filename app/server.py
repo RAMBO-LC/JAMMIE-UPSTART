@@ -12,6 +12,7 @@ import mimetypes
 import re
 import sqlite3
 import sys
+import time
 import uuid
 import vendor_desk
 import operator_access
@@ -64,7 +65,7 @@ def discover_activity(question):
                or (c in aliases and re.search(aliases[c], wording))]
     token = os.environ.get("ENCORE_OPENCLAW_TOKEN")
     port = os.environ.get("ENCORE_OPENCLAW_PORT","18789")
-    if not token and (MODE == "demo" or AUTH_CONFIG.get("emulator")):
+    if not token and (MODE == "demo" or AUTH_CONFIG.get("emulator") or os.environ.get("ENCORE_OPENCLAW_LOCAL_PROFILE") == "1"):
         profile = Path.home()/".openclaw-encore-store"/"openclaw.json"
         try:
             gateway = json.loads(profile.read_text())["gateway"]
@@ -73,19 +74,18 @@ def discover_activity(question):
             pass
     if matches or not token:
         return matches
-    prompt = "Classify the requested adventure. Return one exact category or NONE. Categories: "+", ".join(categories)
-    payload = {"model":"openclaw:encore","messages":[{"role":"system","content":prompt},{"role":"user","content":question}]}
+    prompt = ("Choose the single closest adventure category for this enquiry from the supplied "
+              "catalogue labels. Return only its exact label, or NONE. Do not use tools. "
+              "Catalogue labels: " + ", ".join(categories) + "\nEnquiry (JSON string): " + json.dumps(question))
+    payload = {"model":"openclaw:encore","messages":[{"role":"user","content":prompt}]}
     request = Request("http://127.0.0.1:"+str(int(port))+"/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Content-Type":"application/json","Authorization":"Bearer "+token})
     try:
         with urlopen(request,timeout=35) as response:
             label = json.load(response)["choices"][0]["message"]["content"]
-        # Some models explain their selection. Only one unambiguous catalogue
-        # category may reach the storefront, never the generated prose.
-        if not isinstance(label, str) or re.search(r"\b(?:none|not|no match)\b", label, re.I):
-            return []
-        inferred = [c for c in categories if re.search(r"\b"+re.escape(c)+r"\b", label, re.I)]
-        return inferred if len(inferred) == 1 else []
+        if isinstance(label, str):
+            return [c for c in categories if c.casefold() == label.strip().casefold()]
+        return []
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return matches
 
@@ -205,8 +205,8 @@ def change(db, data, visitor):
             vendor = next((v for v in vendor_desk.VENDORS if vendor_desk.owns_ticket(v,t)), None)
             vendor_desk.queue_reply(db,t["id"],vendor,t["visitor"],t["channel"],t["reply"])
             if t["channel"]=="WhatsApp" and vendor:
-                db.execute("""INSERT OR IGNORE INTO wa_jobs(ticket,recipient,business,context,question,reply)
-                    SELECT ticket,recipient,?,?,?,? FROM wa_recipients WHERE ticket=? AND EXISTS
+                db.execute("""INSERT OR IGNORE INTO wa_jobs(ticket,recipient,business,context,question,reply,service_until)
+                    SELECT ticket,recipient,?,?,?,?,service_until FROM wa_recipients WHERE ticket=? AND EXISTS
                     (SELECT 1 FROM reply_routes WHERE vendor=? AND channel='WhatsApp')""",
                     (vendor_desk.VENDORS[vendor],t["context"],t["question"],t["reply"],t["id"],vendor))
     elif action == "memory":
@@ -253,6 +253,48 @@ def change(db, data, visitor):
 
 def assign_latest_ticket(db,vendor):
     db.execute("UPDATE tickets SET assignee=COALESCE((SELECT handoff_owner FROM desk_settings WHERE vendor=?),assignee) WHERE rowid=last_insert_rowid()", (vendor,))
+
+
+def receive_whatsapp_text(db, message, secret):
+    vendor = os.environ.get("WHATSAPP_INBOUND_VENDOR")
+    if os.environ.get("AIDEX_WHATSAPP_ENABLED") != "1" or vendor not in vendor_desk.VENDORS:
+        return
+    if not db.execute("SELECT 1 FROM reply_routes WHERE vendor=? AND channel='WhatsApp'", (vendor,)).fetchone():
+        return
+    recipient = message.get("from", "")
+    if message.get("type") != "text" or not re.fullmatch(r"[1-9][0-9]{7,14}", recipient):
+        return
+    message_id = message.get("id")
+    content = message.get("text", {}).get("body", "").strip()
+    timestamp = str(message.get("timestamp", ""))
+    if not message_id or not content or not re.fullmatch(r"[0-9]{1,11}", timestamp):
+        return
+    now = int(time.time())
+    received = int(timestamp)
+    if received > now + 300 or received + 86400 <= now:
+        return
+    if not db.execute("INSERT OR IGNORE INTO wa_inbound VALUES(?)", (message_id,)).rowcount:
+        return
+    deadline = min(now, received) + 86400
+    visitor = "WA-" + hmac.new(secret.encode(), recipient.encode(), hashlib.sha256).hexdigest()[:40]
+    business = vendor_desk.VENDORS[vendor]
+    if len(content) > 500:
+        ref = str(uuid.uuid4())
+        reply = "Please shorten your question to 500 characters so the operator can review it in full."
+        vendor_desk.queue_reply(db, ref, vendor, visitor, "WhatsApp", reply)
+    else:
+        result = vendor_desk.handle(db, {"action":"vendor-answer", "vendor":vendor, "visitor":visitor,
+            "question":content, "channel":"WhatsApp", "trip":"WhatsApp enquiry"}, catalogue(db), clean)
+        ref = result["ref"]
+        if result["answer"]:
+            reply = result["answer"]
+        else:
+            reply = f"Your question is with the operator at {business}. They can reply here."
+            db.execute("""INSERT INTO wa_recipients(ticket,recipient,service_until)
+                SELECT id,?,? FROM tickets WHERE visitor=? AND query_ref=?""", (recipient, deadline, visitor, ref))
+            vendor_desk.queue_reply(db, ref, vendor, visitor, "WhatsApp", reply)
+    db.execute("""INSERT INTO wa_jobs(ticket,recipient,business,context,question,reply,service_until)
+        VALUES(?,?,?,'WhatsApp enquiry',?,?,?)""", (ref, recipient, business, content[:500], reply, deadline))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -359,6 +401,9 @@ class Handler(BaseHTTPRequestHandler):
                         value = change.get("value", {})
                         if value.get("metadata", {}).get("phone_number_id") != sender:
                             continue
+                        if not AUTH_CONFIG.get("emulator"):
+                            for message in value.get("messages", []):
+                                receive_whatsapp_text(db, message, secret)
                         for event in value.get("statuses", []):
                             state = event.get("status")
                             prior = {"sent": ("sending","review","accepted"), "failed": ("sending","review","accepted","sent"),

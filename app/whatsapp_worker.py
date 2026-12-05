@@ -13,7 +13,7 @@ def run():
     token = os.environ["WHATSAPP_ACCESS_TOKEN"]
     sender = os.environ["WHATSAPP_PHONE_NUMBER_ID"]
     version = os.environ["WHATSAPP_GRAPH_VERSION"]
-    template = os.environ["WHATSAPP_RESOLUTION_TEMPLATE"]
+    template = os.environ.get("WHATSAPP_RESOLUTION_TEMPLATE")
     language = os.environ.get("WHATSAPP_TEMPLATE_LANGUAGE", "en_US")
     if not sender.isdecimal() or not re.fullmatch(r"v\d+\.\d+", version):
         raise ValueError("Set a valid Graph API version and sender ID.")
@@ -28,10 +28,22 @@ def run():
         if not job:
             time.sleep(2)
             continue
-        values = [job[key] for key in ("business","context","question","reply")]
-        body = {"messaging_product":"whatsapp","biz_opaque_callback_data":job["ticket"],"to":job["recipient"],"type":"template","template":{
-            "name":template,"language":{"code":language},"components":[{"type":"body","parameters":[
-                {"type":"text","text":" ".join(value.split())} for value in values]}]}}
+        if job["service_until"] is not None:
+            if job["service_until"] <= time.time():
+                with db:
+                    db.execute("UPDATE wa_jobs SET status='expired' WHERE ticket=?", (job["ticket"],))
+                continue
+            body = {"messaging_product":"whatsapp", "biz_opaque_callback_data":job["ticket"],
+                    "to":job["recipient"], "type":"text", "text":{"body":job["reply"]}}
+        elif not template:
+            with db:
+                db.execute("UPDATE wa_jobs SET status='review' WHERE ticket=?", (job["ticket"],))
+            continue
+        else:
+            values = [job[key] for key in ("business","context","question","reply")]
+            body = {"messaging_product":"whatsapp","biz_opaque_callback_data":job["ticket"],"to":job["recipient"],"type":"template","template":{
+                "name":template,"language":{"code":language},"components":[{"type":"body","parameters":[
+                    {"type":"text","text":" ".join(value.split())} for value in values]}]}}
         req = Request(f"https://graph.facebook.com/{version}/{sender}/messages",
                       data=json.dumps(body).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         message_id = None
