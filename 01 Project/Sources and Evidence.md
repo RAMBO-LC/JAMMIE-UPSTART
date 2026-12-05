@@ -21,3 +21,18 @@ Keep direct observations separate from interpretations. Record date, source, and
 - [[../02 Research/Shared Context/Consumer Research|Consumer segment research]]
 - [[../02 Research/Shared Context/Metrics Register|Metrics register]]
 - [[../02 Research/Shared Context/Entities|Entities register]]
+
+## Customer storefront visual reference · 5 December 2026
+
+- [Original supplied homepage capture](../05%20Sources/screencapture-bucketlistt-2026-12-05-10_18_21.png) and [Bucketlistt homepage](https://www.bucketlistt.com/). Observed design elements include activity shortcuts, a mountain banner, destination cards, experience grids and FAQs. These informed the local customer experience. No observed price, review, operator rule or availability was adopted as verified demo inventory.
+
+## Additional destination photographs · 5 December 2026
+
+Wikimedia Commons photographs are used as illustrations for fictional activities. The local copies were resized and converted to WebP under the licenses below.
+
+| Experience | Photographer | File and license |
+|---|---|---|
+| Landour Forest Trek | Paul Hamilton | [Original photograph](https://commons.wikimedia.org/wiki/File:Bandarpunch_from_Landour_(5283927315).jpg) · [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) |
+| Amer Courtyard Heritage Walk | Jakub Hałun | [Original photograph](https://commons.wikimedia.org/wiki/File:20191219_Fort_Amber,_Amer,_Jaipur_0955_9481.jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| Nakki Lake Birdwatching Walk | CorrectKnowledge | [Original photograph](https://commons.wikimedia.org/wiki/File:Nakki_Lake_during_daytime.JPG) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
+| Nahargarh Ridge Cycle Ride | Sanyam Bahga | [Original photograph](https://commons.wikimedia.org/wiki/File:Nahargarh_13.jpg) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |

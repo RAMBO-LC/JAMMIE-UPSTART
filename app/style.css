@@ -4,3 +4,123 @@
 @media(max-width:560px){.mast{flex-wrap:wrap;gap:10px;padding:8px 0 12px}.mast form{order:3;width:100%;height:36px}.logo{width:118px}.desk-strip{font-size:9px}.trips{margin-left:auto}#shortcuts{gap:0;justify-content:space-around}#shortcuts a{font-size:10px}#shortcuts img{height:27px}.hero{min-height:145px}.section{padding-block:22px}.city{flex-basis:calc((100% - 18px)/2.45)}.section-head{margin-bottom:13px}.grid{gap:19px 12px}.card h3{font-size:15px}.detail-img{height:220px}.adventure{min-height:180px;padding:11px}.adventure b{font-size:15px}.feature{padding:20px}.launcher{bottom:10px;right:10px}.panel{padding:15px}.footer nav{gap:11px}.section-head h2{font-size:21px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 [hidden]{display:none!important}
+.chat-routing{margin:8px 15px}
+
+/* Operator dashboard uses the same warm marketplace language as the storefront. */
+.operator-page{background:#faf8f6}.operator-head{background:#fff;border-bottom:1px solid #eee8e3}.operator-head-inner{min-height:72px;display:flex;align-items:center;justify-content:space-between}.operator-brand{display:flex;align-items:center;gap:10px;color:var(--dark)}.operator-brand b{display:block;font-size:18px;letter-spacing:-.04em}.operator-brand small{display:block;color:var(--muted);font-size:11px}.operator-mark{width:33px;height:33px;border-radius:10px;background:var(--coral);color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px}.back-link{font-size:13px;color:var(--muted)}.back-link:hover{color:var(--coral)}
+.operator-top{display:flex;align-items:end;justify-content:space-between;gap:24px;margin:25px 0 20px}.operator-top h1{font-size:clamp(31px,3.2vw,48px);margin:4px 0 7px;letter-spacing:-.06em}.operator-top #intro{margin:0;color:var(--muted);max-width:620px}.eyebrow{display:block;color:#bd3c31;font-size:11px;font-weight:750;letter-spacing:.1em;text-transform:uppercase}.workspace-select{width:230px;flex:none}.workspace-select select{margin-top:5px}
+.operator-overview{display:grid;grid-template-columns:repeat(3,1fr) 1.4fr;gap:12px;margin-bottom:26px}.operator-overview>div{background:#fff;border:1px solid var(--line);border-radius:14px;padding:15px 17px;box-shadow:0 5px 18px rgba(64,40,30,.04)}.operator-overview span,.operator-overview small{display:block;color:var(--muted);font-size:12px}.operator-overview b{display:block;font-size:26px;letter-spacing:-.04em;margin:3px 0}.operator-overview .overview-note{background:#fff0ec;border-color:#f4d0c8}.overview-note b{font-size:18px}
+.desk-layout{gap:28px}.desk-section{margin-bottom:27px}.section-title{display:flex;justify-content:space-between;align-items:center}.section-title h2{font-size:23px;letter-spacing:-.045em;margin:3px 0 0}.section-hint{color:var(--muted);font-size:13px;margin:5px 0 13px}.section-dot{width:10px;height:10px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 5px #ffe6e0}.desk-section .panel{margin:9px 0;background:#fff;box-shadow:0 5px 18px rgba(64,40,30,.04);border-radius:14px}.answer-editor{position:sticky;top:20px;box-shadow:0 8px 26px rgba(64,40,30,.07);border-color:#f0d7d1}.answer-editor h2{font-size:22px;margin:5px 0 14px}.answer-editor .primary{border-radius:8px}.publish-toggle{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600}.publish-toggle input{accent-color:var(--coral)}.editor-note{display:grid;gap:3px;border-top:1px solid var(--line);margin-top:19px;padding-top:14px;color:var(--muted);font-size:12px;line-height:1.45}.editor-note b{color:var(--dark);font-size:13px}
+@media(max-width:760px){.operator-top{align-items:stretch;flex-direction:column}.workspace-select{width:100%}.operator-overview{grid-template-columns:1fr 1fr}.operator-overview .overview-note{grid-column:1/-1}.answer-editor{position:static}.operator-head-inner{padding-block:12px}}
+
+.vendor-card{--ink:#104366;--wash:#eaf6ff;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.7rem;width:100%;margin-top:.6rem;padding:.85rem;text-align:left;border:1px solid var(--ink);border-radius:14px;background:var(--wash);color:var(--ink);cursor:pointer}
+.vendor-card.forest{--wash:#edf6ed;--ink:#205437}.vendor-card.sunset{--wash:#fff1e7;--ink:#843914}.vendor-avatar{font-size:1.65rem}.vendor-card strong,.vendor-card small,.vendor-card span span{display:block}.vendor-card strong{font-size:1rem;margin:.15rem 0}.vendor-card span span{font-size:.78rem}
+
+#thread-tabs{display:flex;gap:.4rem;overflow:auto;flex-shrink:0;padding:.5rem .8rem}#thread-tabs button,#copy-query button{white-space:nowrap;border:1px solid #d2cccc;border-radius:12px;background:white;color:#392f2d;padding:.4rem .7rem}#thread-tabs [aria-pressed=true]{background:#502920;color:white}#copy-query{padding:.6rem 1rem;background:#fff4eb}#copy-query p{margin:0 0 .4rem}
+
+.account-page{background:var(--tint);min-height:100vh}.account-page header{background:white;border-bottom:1px solid var(--line)}.account-panel{max-width:440px;margin:clamp(20px,8vh,84px) auto;padding:32px;background:white;border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 36px #46281d0d}.account-panel h1{margin:0;letter-spacing:-.04em}.account-panel p{line-height:1.5;color:var(--muted)}.account-panel .primary{display:inline-block;text-align:center}.account-panel #signout{display:block;margin:16px auto 0}.account-entry{font-weight:600}.account-panel #status{color:#78402e}.account-panel input{width:100%}
+
+.account-roles{display:flex;gap:4px;background:#f4f2f1;border-radius:12px;padding:4px;margin-bottom:24px}.account-roles a{flex:1;text-align:center;padding:8px;color:#413836;text-decoration:none;border-radius:9px}.account-roles a[aria-current]{background:white;color:#992f20;font-weight:700;box-shadow:0 1px 4px #0002}
+
+/* Encore storefront */
+.encore-wordmark {
+  font-family: "Climate Crisis", Impact, sans-serif;
+  font-variation-settings: "YEAR" 1979;
+  font-weight: 400;
+  font-size: clamp(20px, 2.1vw, 33px);
+  word-spacing: .1em;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.marketplace {
+  --coral: #994000;
+  --dark: #2b2018;
+  --line: #e5d6c7;
+  --muted: #685749;
+  --tint: #fff4e6;
+  background: #fffbf6;
+  color: var(--dark);
+}
+.marketplace > header, .account-page header {background: #ff792f; color: #251a12}
+.marketplace .desk-strip {background: #fff4e6}
+.marketplace .guide-nav, .marketplace .trips, .marketplace .link {color: #713000}
+.guide-nav[aria-current], .discovery-nav[aria-current] {text-decoration: underline; text-underline-offset: 4px}
+.marketplace .mast form {background: #fffaf3}
+.marketplace #shortcuts {background: #fff4e6; border-color: var(--line)}
+.marketplace .destination-band {background: #fff4e6; border-color: var(--line)}
+.marketplace .section-head h2 {border-color: #ff792f}
+.marketplace .adventure {width: 100%; min-width: 0}
+.marketplace .tag {background: var(--coral)}
+.marketplace .feature button {color: var(--dark)}
+.marketplace .rail {scrollbar-color: #c68855 #f6e7d6}
+.marketplace footer {background: #2b2018; color: #fff4e6}
+.marketplace footer .encore-wordmark {color: #ff792f}
+.marketplace > main .primary, .account-page .primary {background: #843800; color: white}
+.account-page {background: #ff792f}
+.account-page .account-panel {background: #fff5e8; border-color: #96532b; border-radius: 12px}
+@media(max-width: 560px) {
+  .marketplace .mast {column-gap: 10px}
+  .marketplace .mast .account-entry {margin-left: auto}
+  .marketplace .mast .trips {margin-left: 0}
+  .account-page .account-panel {margin-inline: 14px}
+}
+
+.photo-credit {display: block; margin-top: 5px; color: #65503c}
+.photo-credit a, .expand-chat {text-decoration: underline; text-underline-offset: 3px}
+.chat-layout, .chat-tools, .chat-stream {display: contents}
+.expand-chat {margin: 0 12px 0 auto; font-size: 12px}
+.guide-only {display: none}
+.guide-intro {padding-block: clamp(22px,3vw,46px) 18px}
+.guide-intro h1 {margin: 0; font-size: clamp(36px,5vw,68px); letter-spacing: -.06em; line-height: 1}
+.guide-intro p {margin: 10px 0 0; color: #584131}
+.guide-page #chat-surface {width: min(1340px,91%); margin: 0 auto clamp(24px,4vw,60px)}
+.guide-page #chat {position: static; inset: auto; width: 100%; max-width: none; margin: 0; height: clamp(435px,65dvh,760px); max-height: none; overflow: hidden; border: 1px solid #cbb59b; border-radius: 14px; box-shadow: none; background: #fffbf6; color: #28190d}
+.guide-page .chat-head {padding: 14px 20px; background: #281d15; color: #fff2df}
+.guide-page .chat-head strong {font-size: 18px; line-height: 1.3}
+.guide-page .chat-head small {color: #e6cebb}
+.guide-page .chat-head button, .guide-page .expand-chat {display: none}
+.guide-page .chat-layout {display: grid; grid-template-columns: minmax(190px,23%) minmax(0,1fr); flex: 1; min-height: 0}
+.guide-page .chat-tools {display: block; padding: 16px; background: #f8e8d5; border-right: 1px solid #ddc7ae; overflow: auto}
+.guide-page .guide-only {display: block; margin: 0 0 12px; font-size: 15px}
+.guide-page #thread-tabs {flex-direction: column; align-items: stretch; padding: 0}
+.guide-page #thread-tabs button {text-align: left; border-radius: 7px; padding: 8px 11px; white-space: normal}
+.guide-page #thread-tabs [aria-pressed=true] {background: #492d1b}
+.guide-page .chat-routing {margin: 16px 0 0}
+.guide-page .chat-routing select {width: 100%; min-width: 0}
+.guide-page .chat-stream {display: flex; flex-direction: column; min-height: 0; min-width: 0}
+.guide-page #messages {min-height: 0; padding: clamp(14px,2vw,30px); overscroll-behavior: contain}
+.guide-page .bubble {max-width: min(92%,620px); background: #f1e7da}
+.guide-page .bubble.me {background: #ffd7b6}
+.guide-page #chat-form {padding: 10px 14px; background: #fff9f1}
+.guide-page #message {min-height: 41px}
+.guide-page #chat-form button {background: #843800}
+@media(max-width: 620px) {
+  .guide-page .chat-layout {display: flex; flex-direction: column}
+  .guide-page #chat {height: max(500px,72dvh)}
+  .guide-page .chat-tools {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 10px; padding: 8px 12px; border: 0; border-bottom: 1px solid #ddc7ae; overflow: visible}
+  .guide-page .chat-tools h2 {display: none}
+  .guide-page #thread-tabs {grid-column: 1 / -1; flex-direction: row; overflow-x: auto}
+  .guide-page #thread-tabs button {white-space: nowrap; flex: none; padding: 5px 9px}
+  .guide-page .chat-routing {margin: 0; font-size: 12px}
+  .guide-page .chat-routing:has(+ #reply-route-label[hidden]) {grid-column: 1 / -1}
+  .guide-page .chat-stream {flex: 1}
+}
+
+#copy-query {width:min(420px,calc(100% - 32px)); padding:24px; border:1px solid #cbb59b; border-radius:16px; color:#2b2018; background:#fff9f1}
+#copy-query::backdrop {background:#25180e77}
+#copy-query h2 {margin:0 0 10px; font-size:1.4rem}
+#copy-question {margin:18px 0; padding:12px 16px; border-left:3px solid #995326; background:white; overflow-wrap:anywhere}
+.copy-actions {display:flex; gap:8px; flex-wrap:wrap}
+#copy-query button {padding:10px 14px}
+#copy-query .primary {background:#843800; color:white}
+
+.account-panel #auth-mode {display:flex; gap:20px; margin:0 0 20px; border-bottom:1px solid #d7c3af}
+#auth-mode button {padding:8px 0; border-bottom:3px solid transparent}
+#auth-mode [aria-pressed=true] {border-color:#843800; font-weight:700}
+.account-panel h1 {font-size:clamp(1.75rem,5vw,2.1rem); line-height:1.12; margin-top:8px}
+.account-panel .password-row {display:flex; background:white; border:1px solid #a49387; border-radius:9px; overflow:hidden}
+.password-row input {min-width:0; border:0; background:transparent; padding:12px}
+.password-row button {padding:0 14px; color:#713700}
+.password-row:focus-within {outline:2px solid #00778a}
+.account-panel #status:empty {display:none}
+.account-panel #retry-settings {text-decoration:underline; padding:10px 0}

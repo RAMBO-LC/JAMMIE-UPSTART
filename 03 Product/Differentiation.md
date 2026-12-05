@@ -25,7 +25,7 @@ The operator can see what the customer has been told, what evidence supports it,
 6. Let the operator resolve, correct, or approve the item; retain a readable history in the demo.
 
 ## UI first slice
-`app/index.html` is the initial concept frontend. It presents the Saturday inbox, conversation, customer intent memory, promise evidence/status, and next human action together. All operator/customer data is fictional.
+The working demo connects Encore Guide's saved vendor conversations, inventory checks and customer preferences with owned operator follow-ups in AI Desk. A per-promise record with its source, check time and stale status is a proposed addition. The team will use the operator interviews to decide which promises are worth tracking this way. [[Product Plan|Current build and release dependencies]]
 
 ## Validation questions
 - Do operators currently lose track of what staff promised across calls and chats?
