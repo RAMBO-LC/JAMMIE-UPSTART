@@ -3,6 +3,9 @@
 ## Demo operator
 **Concept — fictional rafting operator in Rishikesh.** No real business, contact details, bookings, or payments.
 
+## Product wedge
+See [[Differentiation]] for the proposed **Saturday Promise Ledger**: evidence, freshness, status, and owner attached to each customer-facing claim. This is a hypothesis to validate.
+
 ## Thin vertical slice
 1. Customer asks about an activity/date/group.
 2. Assistant checks a small explicit fictional catalog, availability table, and eligibility rules.
@@ -24,4 +27,4 @@
 - No keys in browser code. Any required secret belongs in a local/server-side environment and should not be committed.
 
 ## Build status
-Not started. Update when the PPT clarifies submission needs and the team chooses a stack.
+Frontend first slice started in `app/` as dependency-light HTML/CSS/JS. It uses fictional data and includes a queue, conversation, customer memory, promise statuses, and human follow-up. Interaction is currently a visual prototype; navigation and new-enquiry actions are not fully implemented. Update when the PPT clarifies submission needs and the team chooses a stack.
