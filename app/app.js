@@ -108,12 +108,15 @@ function checkForm(){
   Object.assign(d,{slot:f.elements.namedItem('slot').value,guests:f.elements.namedItem('guests').value,age:f.elements.namedItem('age').value});store('drafts',drafts);
   const count=Number(d.guests), age=Number(d.age);
   const held=db.tickets.some(t=>t.visitor===visitor && t.product===p.id && t.hold);
-  const reason=held?'This experience has a booking check with OkGhumo. See My enquiries in My trips for its status.':!s||s.cancelled||s.paused?'The operator closed this departure. Choose another slot.':
+  const weights=(d.weights||'').split(',').map(Number);
+  const invalidWeights=p.weight_range && (weights.length!==count || weights.some(w=>!Number.isFinite(w) || w<p.weight_range[0] || w>p.weight_range[1]));
+  const reason=held?'This experience has an open booking check with its operator. See My enquiries in My trips for its status.':!s||s.cancelled||s.paused?'The operator closed this departure. Choose another slot.':
     !Number.isInteger(count)||count<1||count>30?'Enter a group size from 1 to 30.':
     count>s.remaining?'Only '+s.remaining+' seats remain. Choose another departure or change the group size.':
     !d.age?'Enter the youngest guest’s age to check eligibility.':
     !Number.isInteger(age)||age>110||age<1?'Enter a valid age in years.':
-    age<p.age?'The operator’s minimum age is '+p.age+'. This group cannot book this activity.':'';
+    age<p.age?'The operator’s minimum age is '+p.age+'. This group cannot book this activity.':
+    invalidWeights?'Enter one weight per guest within the listed mock range.':'';
   $('#total').textContent=count>=1&&count<=30?money(count*p.price):'—';
   $('#rule-note').textContent=reason;$('#confirm').disabled=Boolean(reason);
 }
@@ -307,57 +310,6 @@ function isSeatEnquiry(query) {
   return /\b(?:seats?|slots?|tickets?|departures?|availability|sold out|extra bookings?)\b/.test(query) ||
     /\b(?:space|room|spots?)\s+(?:for|left|available)\b/.test(query);
 }
-async function answerSeatEnquiry(query,p) {
-  if (!p) {
-    say('Choose the experience, date and departure so I can check the right seat inventory.','desk',{href:'#explore',label:'Choose an experience'});
-    return 'pending';
-  }
-  const d = draft(p), slots = departures(p.id);
-  const selected = slots.find(s=>s.id===d.slot);
-  const link = {href:detailUrl(p.id),label:'Review departures'};
-  if (/^(?:check (?:slots|availability)|(?:available )?slots|what (?:slots are available|are the available slots)|are there (?:any )?available slots|availability|show departures)$/.test(query)) {
-    const fits = slots.filter(s=>!s.cancelled && !s.paused && s.remaining>=Math.max(1,Number(d.guests)));
-    say((fits.length?'Departures for '+(d.guests || 1)+' guest(s) on '+p.name+':\n'+fits.slice(0,4).map(s=>prettyDay(s.day)+' · '+slotText(s)).join('\n'):'No listed departure fits this group.')+'\nSeats are checked again at booking confirmation.','desk',link);
-    return 'answered';
-  }
-  if (/\b(?:price|cost|refund|cancel|medical|wheelchair|safe|child|pregnan\w*|age|weight|discount|meal|food|bill|invoice|policy)\b/.test(query)) {
-    await askVendor(query,p,true); return;
-  }
-  const dates = query.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [];
-  const times = query.match(/\b\d{1,2}:\d{2}\b/g) || [];
-  const unspecifiedTime = /\b(?:today|tomorrow|next|weekend|morning|afternoon|evening|noon|monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*|\d+(?:st|nd|rd|th)|am|pm)\b|\d\s*(?:am|pm)\b|\bat\s+\d+\b(?!:)/.test(query);
-  if (!selected || dates.length>1 || times.length>1 || unspecifiedTime) {
-    say('Select the exact date and time on '+p.name+', then ask how many seats are left for that departure.','desk',link); return 'pending';
-  }
-  const day = dates[0] || selected.day, time = times[0]?.padStart(5,'0') || selected.time;
-  const slot = slots.find(s=>s.day===day && s.time===time);
-  if (!slot) {say('There is no listed departure at '+time+' on '+day+' for '+p.name+'.','desk',link);return 'answered';}
-  const when = p.name+' · '+prettyDay(slot.day)+' · '+slot.time;
-  const extra = /\b(extra|additional|more|add|another)\b/.test(query);
-  const party = query.match(/\b(\d+)\s+(?:(?:more|extra|additional)\s+)?(?:seats?|tickets?|people|guests?|spots?)\b|\b(?:for|add|extra)\s+(\d+)\b/);
-  const count = party ? Number(party[1] || party[2]) : /\b(?:another|one)\b/.test(query) ? 1 : null;
-  const existing = db.bookings.filter(b=>b.visitor===visitor && b.slot===slot.id && b.status==='Confirmed');
-  if (slot.paused && !slot.cancelled) {say(when+' is paused for new bookings. Choose another departure.','desk',link);return 'answered';}
-  if (slot.cancelled) {say(when+' is cancelled. Choose another departure to check availability.','desk',link);return 'answered';}
-  const onBooking = /\b(?:my|our|existing|confirmed) booking\b/.test(query);
-  if (onBooking && !existing.length) {
-    say('I couldn’t match a confirmed booking to '+when+'. Open My trips to find the booked departure.','desk',{href:'#trips',label:'View my bookings'}); return 'pending';
-  }
-  let answer = when+' has '+slot.remaining+' available seat'+(slot.remaining===1?'':'s')+'.';
-  if (count !== null && count>0) {
-    const needed = extra && !existing.length ? (Number(d.guests)||1)+count : count;
-    const basis = extra && !existing.length ? 'Your draft group plus '+count+' extra needs '+needed+' seats. ' : '';
-    answer += ' '+basis+(needed<=slot.remaining?'There is room for ':'There is insufficient room for ')+needed+(extra && existing.length?' additional':'')+' guest(s).';
-  }
-  if (extra && existing.length) {
-    await askVendor(query,p,true);
-    return;
-  } else {
-    answer += ' Seats are checked again at confirmation.';
-  }
-  say(answer,'desk',link);
-  return pending ? 'pending' : 'answered';
-}
 async function chatAnswer(raw){
   const text=raw.trim();if(!text)return 'contact';
   say(text,'me');db=await fetchState();updateChatIdentity();let p=chatProduct();
@@ -380,6 +332,12 @@ async function chatAnswer(raw){
   }
   if(activeVendor){
     if(/^(hi|hey|hello)$/.test(query)){say(db.profiles[activeVendor].greeting);return 'contact';}
+    const preference=text.match(/^(?:i prefer |remember that |remember my preference )(.+)$/i);
+    if(preference || query==='my preference'){
+      const update=preference?{preference:preference[1]}:{};
+      const saved=await action({action:'vendor-preference',vendor:activeVendor,...update});
+      say(saved.preference?'Your preference for '+db.vendors[activeVendor]+': '+saved.preference:'You have no saved preference with this operator.');return 'contact';
+    }
     if(p && /^(book|book this(?: experience)?|book it|reserve|i want to book)$/.test(query)){
       say('Review the group and departure, then explicitly confirm on the booking form.','desk',{href:detailUrl(p.id),label:'Review booking'});return 'contact';
     }
@@ -403,31 +361,10 @@ async function chatAnswer(raw){
   const browse=query.replace(/^(?:(?:find|show|browse|explore|search for) (?:me )?)/,'').replace(/ (?:activities|experiences)$/,'');
   const match=db.products.find(x=>x.name.toLowerCase()===browse || x.category.toLowerCase()===browse || x.city.toLowerCase()===browse);
   if(match){say('Here are the matching experiences. Choose one to see its rules and departures.','desk',{href:browseUrl('q',browse),label:'Explore '+browse});return 'answered';}
-  if(activeVendor && new RegExp(db.review_pattern,'i').test(query)){await askVendor(text,p,true);return;}
-  if(isSeatEnquiry(query)){
-    return answerSeatEnquiry(query,p);
+  if(isSeatEnquiry(query) || /^(book|book something)$/.test(query)){
+    say('Choose an experience first so I can check the right inventory.','desk',{href:'#explore',label:'Choose an experience'});return 'pending';
   }
-  if(!p && /^(book|book something|check slots|availability)$/.test(query)){say('Choose an experience first so I can check the right inventory.','desk',{href:'#explore',label:'Choose an experience'});return 'pending';}
-  if(p){
-    const d=draft(p), party=query.match(/^(?:we are |there are |change (?:my |our )?group to |check (?:slots )?for |book for )?(\d+)\s*(?:guests?|people|of us|persons?)?$/);
-    if(party || /^(?:check (?:slots|availability)|(?:available )?slots|availability|when can i go|show departures)$/.test(query)){
-      if(party){const size=Number(party[1]);if(size<1||size>30){say('Enter a group size from 1 to 30.');return 'pending';}d.guests=size;store('drafts',drafts);if(route()==='experience')render();}
-      const choices=departures(p.id).filter(s=>!s.cancelled&&!s.paused&&s.remaining>=Number(d.guests));
-      say((choices.length?'Available for '+d.guests+' guest(s) on '+p.name+':\n'+choices.slice(0,4).map(s=>prettyDay(s.day)+' · '+slotText(s)).join('\n'):'No listed departure fits this group.')+'\nSource: '+db.vendors[activeVendor]+' departure inventory. Seats are checked again at confirmation.','desk',{href:detailUrl(p.id),label:'Review departures'});return 'answered';
-    }
-    if(/^(?:book|book this(?: experience)?|book it|reserve|reserve this|i want to book)$/.test(query)){
-      say('Review the departure, group size and minimum age for '+p.name+', then select Confirm demo booking.','desk',{href:detailUrl(p.id),label:'Review booking'});return 'pending';
-    }
-    if(/^(?:minimum age|age limit|what is the minimum age|how old do i have to be)$/.test(query)){
-      say(db.vendors[activeVendor]+'’s listed minimum age for '+p.name+' is '+p.age+' years.');return 'answered';
-    }
-    const age=query.match(/^(?:i am |i'm |youngest is |can (?:a|my) )?(\d{1,3})[- ](?:years?[- ]old|year[- ]old)(?: join| participate| go)?$/);
-    if(age){say(Number(age[1])<p.age?'This guest is below the operator’s minimum age of '+p.age+' for '+p.name+'. This group cannot book this activity.':'This guest meets the listed minimum age of '+p.age+' for '+p.name+'. Check the departure before booking.');return 'answered';}
-    if(/^(?:price|cost|how much|how much does it cost|what is the price)$/.test(query)){say(p.name+' is '+money(p.price)+' per guest in the '+db.vendors[activeVendor]+' demo catalogue. For '+d.guests+' guest(s), the group total is '+money(p.price*Number(d.guests))+'.');return 'answered';}
-    if(/^(?:meeting point|where (?:do we|should we|do i) meet)$/.test(query)){say(db.vendors[activeVendor]+' lists the meeting point as '+p.meeting+' for '+p.name+'.');return 'answered';}
-  }
-  if(!activeVendor){waitingQuestion=text;say('Which business should answer this? Choose its assistant below.');return 'contact';}
-  await askVendor(text,p);
+  waitingQuestion=text;say('Which business should answer this? Choose its assistant below.');return 'contact';
 }
 async function askVendor(question,p,operatorReview=false){
   const selection=p?draft(p):null;

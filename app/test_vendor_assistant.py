@@ -1,7 +1,9 @@
 """Local regression cases; the original operator question sheets are separate inputs."""
 import json
 import os
+import socket
 import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
 import unittest
 from pathlib import Path
@@ -68,6 +70,9 @@ class Demo(unittest.TestCase):
         self.assertIn("within",self.ask("my weight is 60 kg")["answer"])
         self.assertIn("outside",self.ask("actually 110 kg")["answer"])
         self.assertNotIn("110 kg",self.ask("weight limit",visitor="another")["answer"])
+        both=self.ask("we are 3 people and i weigh 65 kg")
+        self.assertIn("group of 3 fits",both["answer"])
+        self.assertIn("65 kg you are within",both["answer"])
         with server.connection() as db:
             db.execute("UPDATE slots SET paused=1 WHERE product='splash-jump'")
         self.assertIn("0 seats",self.ask("availability")["answer"])
@@ -82,6 +87,7 @@ class Demo(unittest.TestCase):
         self.assertIn("group of 1 fits",self.ask("check slots")["answer"])
         self.assertEqual(self.ask("double charged","rocks","rocks-raft")["intent"],"payment")
         self.assertTrue(self.ask("refund milega","rocks","rocks-camp")["escalate"])
+        self.assertTrue(self.ask("weight limit","rocks","rocks-raft")["escalate"])
 
     def test_flying(self):
         def ask(text): return self.ask(text,"why-fly","wnf-flight")
@@ -93,6 +99,33 @@ class Demo(unittest.TestCase):
         self.assertIn("outside",ask("my weight is 99 kg")["answer"])
         self.assertIn("within",ask("now 72 kg")["answer"])
         self.assertNotIn("72 kg",self.ask("weight limit")["answer"])
+
+    def test_specific_departure_and_corrected_group(self):
+        with server.connection() as db:
+            day=db.execute("SELECT min(day) FROM slots WHERE product='splash-jump'").fetchone()[0]
+        self.assertIn("4 seats available",self.ask(f"availability on {day} at 14:00")["answer"])
+        self.assertTrue(self.ask(f"availability on {day} at 23:00")["escalate"])
+        self.assertIn("group of 3 fits",self.ask("we were 7 but now 3 people")["answer"])
+
+    def test_preferences_and_conflicts(self):
+        def pref(vendor,**kw): return self.action(action="vendor-preference",vendor=vendor,**kw)["preference"]
+        self.assertEqual(pref("splash",preference="early mornings"),"early mornings")
+        self.assertEqual(pref("rocks"),"")
+        self.assertEqual(pref("splash",visitor="another"),"")
+        with server.connection() as db:
+            db.execute("INSERT INTO answers(id,vendor,product,question,variants,answer) VALUES(?,?,?,?,?,?)",
+                       ("conflicting-food","splash","splash-jump","food","","Mock lunch included."))
+        d=self.ask("food")
+        self.assertTrue(d["escalate"])
+        self.assertEqual(d["facts_used"],[])
+
+    def test_catalogue_isolation_and_inclusions(self):
+        offers=self.ask("what do you offer","rocks","")
+        self.assertEqual(set(offers["facts_used"]),{"listing:rocks-camp","listing:rocks-raft"})
+        self.assertNotIn("Splash",offers["answer"])
+        included=self.ask("what is included","rocks","rocks-camp")
+        self.assertEqual(included["facts_used"],["description","food"])
+        self.assertNotIn("rafting",included["answer"].lower())
 
     def test_vendor_scope(self):
         with self.assertRaises(error.HTTPError) as failure: self.ask("price",product="raft")
@@ -107,6 +140,56 @@ class Demo(unittest.TestCase):
                 self.assertEqual(self.ask("price"),base)
         other=dict(base,answer="The per-guest price for Splash Bungy Jump (mock) is ₹3,500.")
         with patch.object(va,"model_reply",return_value=other): self.assertEqual(self.ask("price"),other)
+
+    def test_model_understands_paraphrase(self):
+        q="What will this set me back?"
+        self.assertTrue(self.ask(q)["escalate"])
+        candidate=dict(intent="catalogue",answer="The per-guest price for Splash Bungy Jump (mock) is ₹3,500.",facts_used=["price"],escalate=False,reason="Verified vendor facts")
+        with patch.object(va,"model_reply",return_value=candidate):
+            self.assertEqual(self.ask(q),candidate)
+            self.assertTrue(self.ask("What will this set me back with an unlisted discount?")["escalate"])
+
+    def test_local_transport_and_fallback(self):
+        seen=[]
+        answer="The per-guest price for Splash Bungy Jump (mock) is ₹3,500."
+        valid=dict(intent="catalogue",answer=answer,facts_used=["price"],escalate=False,reason="Verified vendor facts")
+        class Runner(BaseHTTPRequestHandler):
+            mode="valid"
+            def log_request(self,*args): pass
+            def do_POST(self):
+                data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                seen.append((self.path,data))
+                mode=self.mode
+                if mode=="timeout":
+                    threading.Event().wait(0.25)
+                if mode=="stale":
+                    with server.connection() as db: db.execute("UPDATE slots SET paused=1 WHERE product='splash-jump'")
+                    packet=json.loads(data["messages"][1]["content"])["approved_wordings"]
+                    generated=dict(valid,intent="availability",answer=packet["seats"][0],facts_used=["seats"])
+                else:
+                    generated=valid
+                self.send_response(200);self.end_headers()
+                try: self.wfile.write(json.dumps({"choices":[{"message":{"content":"{" if mode=="bad" else json.dumps(generated)}}]}).encode())
+                except (BrokenPipeError,ConnectionResetError): pass
+        http=ThreadingHTTPServer(("127.0.0.1",0),Runner)
+        threading.Thread(target=http.serve_forever,kwargs={"poll_interval":0.01},daemon=True).start()
+        self.addCleanup(http.server_close);self.addCleanup(http.shutdown)
+        with patch.dict(os.environ,{"ENCORE_QWEN_ENDPOINT":f"http://127.0.0.1:{http.server_port}/v1","ENCORE_QWEN_MODEL":"fixture-model","ENCORE_QWEN_TIMEOUT":"0.1"}):
+            self.assertEqual(self.ask("price")["answer"],answer)
+            path,data=seen[-1]
+            self.assertEqual((path,data["model"]),("/v1/chat/completions","fixture-model"))
+            packet=json.loads(data["messages"][1]["content"])
+            self.assertEqual(list(packet["approved_wordings"]),["price"])
+            self.assertNotIn("River Rocks",str(packet))
+            for mode in ("bad","timeout"):
+                Runner.mode=mode
+                self.assertEqual(self.ask("price")["answer"],"Splash Bungy Jump (mock) costs ₹3,500 per guest.")
+            Runner.mode="stale"
+            self.assertIn("0 seats",self.ask("availability")["answer"])
+            with socket.socket() as idle:
+                idle.bind(("127.0.0.1",0))
+                with patch.dict(os.environ,{"ENCORE_QWEN_ENDPOINT":f"http://127.0.0.1:{idle.getsockname()[1]}/v1"}):
+                    self.assertIn("₹3,500",self.ask("price")["answer"])
 
     def test_booking_requires_confirmation_and_recheck(self):
         with server.connection() as db:

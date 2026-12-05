@@ -63,6 +63,8 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS wa_jobs(ticket TEXT PRIMARY KEY, recipient TEXT NOT NULL, business TEXT NOT NULL, context TEXT NOT NULL, question TEXT NOT NULL, reply TEXT NOT NULL, status TEXT DEFAULT 'queued', provider_id TEXT);
     """)
     db.execute("CREATE TABLE IF NOT EXISTS wa_inbound(message_id TEXT PRIMARY KEY)")
+    if "preference" not in {r["name"] for r in db.execute("PRAGMA table_info(vendor_memory)")}:
+        db.execute("ALTER TABLE vendor_memory ADD COLUMN preference TEXT DEFAULT ''")
     for table in ("wa_jobs", "wa_recipients"):
         if "service_until" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
             db.execute(f"ALTER TABLE {table} ADD COLUMN service_until INTEGER")
@@ -119,7 +121,9 @@ def evidence(db,data,products,clean):
     matches_for_scope=[dict(r) for r in db.execute("SELECT * FROM answers WHERE vendor=? AND active=1 AND product IN ('',?)",(vendor,scope)) if matches(r,question)]
     specific=[r for r in matches_for_scope if r["product"]==scope] or matches_for_scope
     enabled=db.execute("SELECT library_enabled FROM desk_settings WHERE vendor=?",(vendor,)).fetchone()[0]
-    if len(specific)>1 or re.search(REVIEW_PATTERN,question,re.I):
+    if len(specific)>1:
+        return vendor_assistant.decision("other","Conflicting catalogue and published answer"),{},{}
+    if re.search(REVIEW_PATTERN,question,re.I):
         data=dict(data,operator_review=True)
     return vendor_assistant.evaluate(db,data,products,VENDORS,owner,specific[0] if len(specific)==1 else None,enabled)
 
@@ -239,7 +243,7 @@ def handle(db,data,products,clean,candidate=None):
     if action=="vendor-answer":
         baseline,facts,updates=evidence(db,data,products,clean)
         decision=vendor_assistant.validated(candidate,baseline,facts)
-        restricted=decision["escalate"] and decision["reason"]!="No approved fact for this request"
+        restricted=decision["escalate"] and decision["reason"] in ("Operator review required","Operator or cross-vendor review","Conflicting catalogue and published answer")
         if updates:
             db.execute("""INSERT INTO vendor_memory(visitor,vendor,guests,weight) VALUES(?,?,?,?)
                 ON CONFLICT(visitor,vendor) DO UPDATE SET guests=COALESCE(excluded.guests,guests),
@@ -270,7 +274,7 @@ def handle(db,data,products,clean,candidate=None):
             if channel=="WhatsApp" and data.get("_wa_recipient"):
                 db.execute("INSERT INTO wa_recipients(ticket,recipient) VALUES(?,?)",(ticket_id,data["_wa_recipient"]))
                 reply += " We’ll also send the resolution to your linked WhatsApp."
-        return {"answer":match["answer"] if match else None,"reply":reply,"ref":ref,"decision":decision,"updates":updates}
+        return {"answer":match["answer"] if match else None,"reply":reply,"ref":ref,"decision":decision,"source":"rules" if decision is baseline else "model","updates":updates}
 
     answer=clean(data.get("answer"))
     variants=data.get("variants","")

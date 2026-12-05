@@ -47,7 +47,7 @@ if MODE == "firebase":
     firebase_admin.initialize_app(options={"projectId": project})
     AUTH_CONFIG.update(firebase=web_config, emulator=emulator)
 
-PUBLIC_ACTIONS = {"thread-message","thread-history","encore-discover","book","memory","question","vendor-answer","vendor-turn"}
+PUBLIC_ACTIONS = {"thread-message","thread-history","vendor-preference","encore-discover","book","memory","question","vendor-answer","vendor-turn"}
 
 CATALOG = json.loads((ROOT / "catalog.json").read_text())
 PRODUCT = {p["id"]: p for p in CATALOG}
@@ -193,7 +193,7 @@ def change(db, data, visitor):
         if held:
             raise ValueError("The operator must clear your pending booking check for this experience.")
         p = catalogue(db)[slot["product"]]
-        if p.get("mock") and data.get("confirmed") is not True:
+        if data.get("confirmed") is not True:
             raise ValueError("Confirm the mock booking on the review form.")
         if "weight_range" in p:
             weights=data.get("weights")
@@ -287,6 +287,13 @@ def assign_latest_ticket(db,vendor):
     db.execute("UPDATE tickets SET assignee=COALESCE((SELECT handoff_owner FROM desk_settings WHERE vendor=?),assignee) WHERE rowid=last_insert_rowid()", (vendor,))
 
 
+def infer_vendor_reply(db, data):
+    expected,facts,_=vendor_desk.evidence(db,data,catalogue(db,data.get("vendor","")),clean)
+    if facts or expected["reason"]=="No applicable approved answer":
+        return vendor_assistant.model_reply(data["question"],facts,expected["reason"]==vendor_assistant.INTERPRET)
+    return None
+
+
 def receive_whatsapp_text(db, message, secret):
     vendor = os.environ.get("WHATSAPP_INBOUND_VENDOR")
     if os.environ.get("AIDEX_WHATSAPP_ENABLED") != "1" or vendor not in vendor_desk.VENDORS:
@@ -305,18 +312,21 @@ def receive_whatsapp_text(db, message, secret):
     received = int(timestamp)
     if received > now + 300 or received + 86400 <= now:
         return
-    if not db.execute("INSERT OR IGNORE INTO wa_inbound VALUES(?)", (message_id,)).rowcount:
+    if db.execute("SELECT 1 FROM wa_inbound WHERE message_id=?",(message_id,)).fetchone():
         return
     deadline = min(now, received) + 86400
     visitor = "WA-" + hmac.new(secret.encode(), recipient.encode(), hashlib.sha256).hexdigest()[:40]
     business = vendor_desk.VENDORS[vendor]
+    data={"action":"vendor-answer","vendor":vendor,"visitor":visitor,"question":content,"channel":"WhatsApp","trip":"WhatsApp enquiry"}
+    candidate=infer_vendor_reply(db,data) if len(content)<=500 else None
+    if not db.execute("INSERT OR IGNORE INTO wa_inbound VALUES(?)",(message_id,)).rowcount:
+        return
     if len(content) > 500:
         ref = str(uuid.uuid4())
         reply = "Please shorten your question to 500 characters so the operator can review it in full."
         vendor_desk.queue_reply(db, ref, vendor, visitor, "WhatsApp", reply)
     else:
-        result = vendor_desk.handle(db, {"action":"vendor-answer", "vendor":vendor, "visitor":visitor,
-            "question":content, "channel":"WhatsApp", "trip":"WhatsApp enquiry"}, catalogue(db,vendor), clean)
+        result = vendor_desk.handle(db,data,catalogue(db,vendor),clean,candidate)
         ref = result["ref"]
         if result["answer"]:
             reply = result["answer"]
@@ -435,7 +445,9 @@ class Handler(BaseHTTPRequestHandler):
                             continue
                         if not AUTH_CONFIG.get("emulator"):
                             for message in value.get("messages", []):
-                                receive_whatsapp_text(db, message, secret)
+                                db.commit()
+                                with connection() as incoming:
+                                    receive_whatsapp_text(incoming, message, secret)
                         for event in value.get("statuses", []):
                             state = event.get("status")
                             prior = {"sent": ("sending","review","accepted"), "failed": ("sending","review","accepted","sent"),
@@ -539,14 +551,20 @@ class Handler(BaseHTTPRequestHandler):
             candidate=None
             if data.get("action")=="vendor-answer":
                 with connection() as db:
-                    expected,facts,_=vendor_desk.evidence(db,data,catalogue(db,data.get("vendor","")),clean)
-                # Never hold a SQLite write lock while waiting for local inference.
-                if facts or expected["reason"]=="No applicable approved answer":
-                    candidate=vendor_assistant.model_reply(data["question"],expected,facts)
+                    candidate=infer_vendor_reply(db,data)
             with connection() as db:
                 db.execute("BEGIN IMMEDIATE")
                 if data.get("action")=="thread-history":
                     result={"messages":[dict(row) for row in db.execute("SELECT vendor,product,content FROM guest_messages WHERE visitor=? ORDER BY rowid",(visitor,))]}
+                elif data.get("action")=="vendor-preference":
+                    vendor=data.get("vendor")
+                    if vendor not in vendor_desk.VENDORS: raise ValueError("Select a vendor.")
+                    if "preference" in data:
+                        pref=clean(data["preference"],250)
+                        db.execute("""INSERT INTO vendor_memory(visitor,vendor,preference) VALUES(?,?,?)
+                            ON CONFLICT(visitor,vendor) DO UPDATE SET preference=excluded.preference""",(visitor,vendor,pref))
+                    row=db.execute("SELECT preference FROM vendor_memory WHERE visitor=? AND vendor=?",(visitor,vendor)).fetchone()
+                    result={"preference":row["preference"] if row else ""}
                 elif data.get("action")=="thread-message":
                     vendor=data.get("vendor","")
                     product=data.get("product","")

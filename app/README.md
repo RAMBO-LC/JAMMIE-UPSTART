@@ -18,11 +18,41 @@ The [experience directory](http://127.0.0.1:8787/#explore) also includes heritag
 
 ## Data and boundaries
 
-Two fictional operators share a catalogue of 15 sample experiences in five destinations. Prices, capacity, age limits and meeting points come from the demo fixtures. The server creates four upcoming dates on startup. Booking confirmation rechecks inventory, outstanding operator checks and age inside a single SQLite transaction. Operator replies, bookings and corrected preferences persist across server restarts. The server stores transcripts by traveller and vendor. Guest mode uses a browser-specific synthetic identity. Firebase mode uses a verified account across browsers. Availability and eligibility use deterministic checks. OpenClaw can classify ambiguous discovery requests. Bookings are fictional.
+Five fictional operators share a catalogue of 19 sample experiences in five destinations. Prices, capacity, age limits and meeting points come from the demo fixtures. The server creates four upcoming dates on startup. Booking confirmation rechecks inventory, outstanding operator checks and age inside a single SQLite transaction. Operator replies, bookings and corrected preferences persist across server restarts. The server stores transcripts by traveller and vendor. Guest mode uses a browser-specific synthetic identity. Firebase mode uses a verified account across browsers. Availability and eligibility use deterministic checks. OpenClaw can classify ambiguous discovery requests. Bookings are fictional.
 
 Guest demo mode opens the OkGhumo operator console on loopback. Use Firebase mode to exercise customer and vendor access controls. To start with fresh fictional records, stop the server, move `.demo.sqlite3` to a backup filename, clear this origin’s browser storage, and restart.
 
 The visual reference is the supplied Bucketlistt homepage capture from 5 December 2026. Destination and experience photography excerpts come from that capture. The hero photograph comes from the public Bucketlistt homepage. The Encore storefront uses the earlier Bucketlistt layout with a photo category bar, full-width photo banner and destination rail. Orange accents and cream surfaces carry the Encore palette. The storefront, account pages and operator dashboard share the same category bar. Select a photo or label to open its experience listings. These assets are included as local visual references for the team’s prototype. Production use would need independently cleared imagery and branding.
+
+## Local Qwen vendor assistants
+
+Splash Bungy (bungee), River Rocks Adventure (rafting and camping) and Why Not Fly (paragliding) use explicitly **mock** catalogues. Their rates, weight limits, inclusions, seats and rules are demonstration fixtures. Choose a listing in Encore Guide and select **Talk to their bot**. Try “rate kya hai?”, “ab 4 log”, “my weight is 72 kg” and “change my booking”.
+
+The local server accepts an OpenAI-compatible chat-completions API on loopback. Configure these environment variables on the **Encore server**:
+
+| Setting | Default |
+|---|---|
+| `ENCORE_QWEN_ENDPOINT` | `http://127.0.0.1:18791/v1`. An empty value selects the offline rules. |
+| `ENCORE_QWEN_MODEL` | `encore-qwen35-9b`, the alias advertised by the local runner. |
+| `ENCORE_QWEN_TIMEOUT` | 25 seconds, configurable from 0.1 to 30. |
+| `ENCORE_QWEN_API_KEY` | Optional bearer credential for a protected local runner. |
+
+This Mac has a Qwen3.5 9B-based GGUF named `Qwen3.5-9B-DeepSeek-V4-Flash-Q4_K_M.gguf` in LU’s model directory. The tested runner command uses the existing weights:
+
+```sh
+"/Applications/LU.app/Contents/MacOS/lu-llama-server" \
+  -m "$HOME/Library/Application Support/Locally Uncensored/models/Qwen3.5-9B-DeepSeek-V4-Flash-Q4_K_M.gguf" \
+  --host 127.0.0.1 --port 18791 --alias encore-qwen35-9b \
+  --ctx-size 2048 --parallel 1 --chat-template chatml --reasoning-budget 0 --reasoning off
+```
+
+Start `python3 server.py` from `app/` in another terminal. A different local runner can be used by setting the endpoint and its exact model ID. Encore requests JSON Schema output. A runner error, unsupported response format, timeout or invalid claim falls back to server rules or an owned human follow-up.
+
+The existing `vendor-answer` response now includes `decision` with `intent`, `answer`, `facts_used`, `escalate` and `reason`, plus a separate `source` field (`model` or `rules`). Only relevant vendor facts and the current question enter the prompt. The server accepts complete approved statements, re-reads inventory after inference, and owns all mutations. Medical, weather, refund, dispute, exception and transfer requests go to staff. Group size, stated weight and saved preferences are keyed by traveller and vendor. A traveller may explicitly re-ask a previous question at another vendor. The new vendor receives only the selected text.
+
+Booking requires the traveller to confirm on the review form. For weight-limited mock experiences the form requires one weight per guest. Capacity, sales state, holds, age and any applicable weight rule are rechecked in the booking transaction.
+
+Run `python3 -m unittest -v test_vendor_assistant` from `app/` for isolated SQLite/HTTP regression and simulated-runner cases. No installed model or external account is needed for this suite.
 
 ## Vendor assistants
 
