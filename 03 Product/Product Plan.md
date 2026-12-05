@@ -52,9 +52,17 @@ The **Encore Guide** navigation tab opens a full-page conversation workspace. A 
 | On hold · live providers | Hosted Firebase acceptance and live WhatsApp delivery. | Verify a hosted login and invitation, then obtain provider confirmation of an opted-in template delivery for a resolved enquiry. |
 | Deferred · product | A dedicated language/personalization editor, live Telegram delivery and automatic changes to confirmed bookings. | Revisit after operator feedback. Existing vendor card styling, local Telegram previews and human-reviewed amendments remain usable. |
 
+## Vendor workspace delivery · 6 December 2026
+
+**Implemented and pushed to main:** business-only onboarding, multiple spots, single adventures with variants, packages with at least two items, draft/publish/pause/duplicate/soft-delete actions, business details, and media/private document uploads. Additive migrations preserve legacy records and booking snapshots. See [implementation and limits](../app/README.md#business-onboarding-and-multi-service-workspace).
+
+Dashboard UX now separates cards and controls, collapses navigation on phones, protects unsaved edits, and locks forms during saving. Customer category shortcuts appear only on the signed-in storefront. Eleven backend tests passed; live checks confirmed workspace loading and pre-filled editing. Chatbot replies remain a reported issue requiring a separate end-to-end investigation.
+
+Next engineering work: diagnose current chat replies; verify fresh vendor logout/login and onboarding on physical phones; generate dated departures from recurring availability; complete variant/package eligibility-aware checkout. New services currently publish for discovery and enquiries, with automatic booking confirmation blocked.
+
 ## Operator dashboard scope
 
-The sidebar has two modules. **AI desk** is the operator’s personalized assistant, with name and greeting, an approved answer library, an unanswered queue, question history, and customer follow-ups. **Seat management** shows booked and vacant seats by date for Ganga Whitewater Rafting, the operator’s sole experience in this dashboard. The storefront retains its larger demo catalogue. It supports capacity edits and departure cancellation.
+The sidebar includes AI Desk, Workspace service management, and Seat management. **AI desk** is the operator’s personalized assistant, with name and greeting, an approved answer library, an unanswered queue, question history, and customer follow-ups. **Seat management** shows booked and vacant seats by date for Ganga Whitewater Rafting, the legacy primary experience in the seat dashboard; Workspace manages multiple services. The storefront retains its larger demo catalogue. It supports capacity edits and departure cancellation.
 
 Use a shared departure record for both the dashboard and chat. Clarify uncertain timing before quoting availability. An extra-seat request on an existing booking checks live capacity and can go to the operator for review. A library gap can be filled by publishing an answer, while a pending traveller still needs their own reply.
 

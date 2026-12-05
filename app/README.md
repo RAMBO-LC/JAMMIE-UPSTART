@@ -143,3 +143,18 @@ Browser inspection verified the migrated listing, Workspace actions, service typ
 New services publish on the customer side and accept enquiries. Recurring availability is stored, but it is not expanded into bookable dated departures yet. Automatic confirmation for newly authored/edited services is deliberately blocked until checkout collects and enforces variant/item eligibility, waivers, cutoff and cancellation terms. Existing unchanged legacy demo bookings continue. Payments, payouts, admin review, malware scanning and production hosting are not implemented. Do not use this HTTP auth-emulator environment for real identity documents or production credentials.
 
 Adventure category shortcuts appear only on the customer storefront after Firebase sign-in. They stay hidden while signed out or while authentication is loading, and are omitted from account/onboarding and operator workspace pages.
+
+
+### Dashboard UX and verification · 6 December 2026
+
+The vendor dashboard uses separate page/card surfaces, distinct primary and destructive actions, status badges, keyboard focus indicators, and short transitions that respect reduced-motion preferences. On phones, a Menu button collapses the vendor navigation. Dashboard links directly to Manage services. The customer adventure navigation is not rendered on business or account pages.
+
+Workspace editors warn before discarding unsaved changes and prevent editing/dismissal during asynchronous saves. Document uploads preserve unsaved business details. Success and error feedback use separate styles; published services require confirmation before saving as an unpublished draft.
+
+Verification performed: all 11 workspace backend tests passed on 6 December; JavaScript syntax checks and `git diff --check` passed during implementation. Browser checks confirmed saved-service display and pre-filled editing with no console errors. The discard prompt preserved typed input when cancelled. Dashboard/Workspace were checked at 390px and 1024px with no horizontal document overflow. Existing vendor records were not changed by these browser checks.
+
+The user reports that chatbot replies are not working yet. Vendor management loads independently, but this verification did not diagnose or certify the chatbot or live provider integration. Chat activity counters show recorded activity, not a chatbot health check. Fresh-account logout/login, physical-phone acceptance, and complete customer-to-operator chat rehearsal remain pending.
+
+Implementation was pushed to `main` in [`ba6fe97`](https://github.com/RAMBO-LC/JAMMIE-UPSTART/commit/ba6fe97). Git authentication uses `kramcode08`, whose existing repository write permission was verified. No permission grant was required. This push does not deploy production hosting.
+
+Query management now uses summary counts, experience/search filters, six-row pagination and a side detail panel across Unanswered, Answer library, Follow-ups and History. History uses recorded replies rather than the current library answer. Library publishing switches and existing answer/reply editors remain connected. No generated suggestions or sample metrics are inserted.

@@ -97,17 +97,17 @@
           <div class="card-head"><h2>Suggested questions</h2><p>Draft prompts based on your experience. Choose a question and provide your business’s answer.</p></div><div id="workshop-ideas"></div></section>
         <div class="columns" id="queries-view">
           <section class="card">
-            <div class="card-head"><h2 id="queue-title">Query management</h2></div>
+
             <div class="tabs" role="group" aria-label="Query views">
               <button data-tab="new" aria-pressed="true">Unanswered</button>
               <button data-tab="answers" aria-pressed="false">Answer library</button>
               <button data-tab="tickets" aria-pressed="false">Follow-ups</button>
               <button data-tab="asked" aria-pressed="false">History</button>
             </div>
-            <div class="filters"><label>Search questions<input id="query-search" type="search" placeholder="Search by wording"></label><label id="callback-filter" hidden>Follow-up status<select id="callback-status"><option value="pending">Needs attention</option><option value="done">Resolved</option><option value="all">All</option></select></label></div>
-            <div id="query-list" class="list"></div>
+            <div class="card-head"><h2 id="queue-title">Query management</h2><p id="query-description"></p></div><div id="query-summary"></div><div class="filters"><label>Search questions<input id="query-search" type="search" placeholder="Search by wording"></label><label>Experience<select id="query-scope"></select></label><label id="callback-filter" hidden>Follow-up status<select id="callback-status"><option value="pending">Needs attention</option><option value="done">Resolved</option><option value="all">All</option></select></label></div>
+            <div id="query-list" class="list"></div><div id="query-pagination"></div>
           </section>
-          <div class="right-rail"><section class="card preview">
+          <div class="right-rail"><aside id="query-detail" class="card" aria-label="Query details" tabindex="-1" hidden></aside><section class="card preview">
             <div class="card-head"><h2>Departure availability</h2><p id="preview-date"></p></div>
             <div id="preview"></div>
             <a class="text-link" href="#seats">Manage seats <svg><use href="#arrow"/></svg></a>
