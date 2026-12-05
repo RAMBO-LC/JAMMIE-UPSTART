@@ -52,7 +52,7 @@ Booking requires the traveller to confirm on the review form. For weight-limited
 
 Run `python3 -m unittest -v test_vendor_assistant` from `app/` for isolated SQLite/HTTP regression and simulated-runner cases. No installed model or external account is needed for this suite.
 
-In a vendor chat, try **send me a meme** for a captioned animated reaction. Ask for **send me a Bollywood meme** or **filmy meme dikhao** to cycle through original DDLJ, K3G and ZNMD travel reactions. Routine catalogue answers occasionally include a GIF. The browser saves the reaction with its message and shows its caption when reduced motion is enabled. The local server renders six original GIF designs with Pillow when available and includes pre-rendered copies for other installations.
+In a vendor chat, try **Akshay Kumar meme**, **3 Idiots ka meme bhejo**, **Baburao GIF**, or **filmy meme dikhao**. New reactions use credited GIPHY clips with original Hinglish captions. They also appear occasionally alongside routine catalogue answers. Animation needs internet access. The caption and source remain available if a clip fails to load, and reduced-motion mode displays the caption. Earlier messages keep their local illustrated GIFs.
 
 Run `python3 app/tests/live_vendor_api.py` from the repository root to check the supplied queries and supplemental cases through the storefront API with local Ollama. The harness uses temporary mock inventory and checks all five operator dashboards. A fixture that requires an unpublished policy can fail while the assistant correctly assigns it to staff.
 

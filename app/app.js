@@ -228,11 +228,54 @@ const memeCaptions = [
   'Trip ka budget: indie film. Meri entry: full K3G.',
   'ZNMD road trip ready! Teen dost. Ek driving licence.'
 ];
-function nextMeme(bollywood=false) {
-  const first = bollywood ? 3 : 0;
-  const count = memeCaptions.length-first;
-  const last = history.filter(message=>Number.isInteger(message.meme) && message.meme>=first).at(-1);
-  return first + (last ? (last.meme-first+1)%count : Math.floor(Math.random()*count));
+// Stored chat messages use numeric reaction IDs. Append new clips after the six legacy GIFs.
+const filmReactions = [
+  {id:'l2YWCHf5RZypL9nJS', film:'Hera Pheri', tags:['akshay','akshay kumar','raju','hera pheri'], credit:'bypriyashah',
+    caption:'Jab group mein pehli baar sabki chhutti ek saath mil jaaye.'},
+  {id:'Ge1jlqRfcEFpaewp7W', film:'3 Idiots', tags:['3 idiots','3idiots','three idiots','rancho','aamir khan'], credit:'Bombay Softwares',
+    caption:'Jab “kabhi chalte hain” waale dost sach mein aa jaayein. Aankhon mein khushi hai, bhai.'},
+  {id:'Dt4ReTH8TrUkB2WWbV', film:'Hera Pheri', tags:['hera pheri','baburao','babu bhaiya'], credit:'GrowthX',
+    caption:'Woh dost jo har trip pe bolta hai: “Is baar subah paanch baje niklenge.”'},
+  {id:'ggc0h4FHE3Zi1od5iu', film:'Jab We Met', tags:['jab we met','geet','kareena kapoor'], credit:'Brown Girl Magazine',
+    caption:'Solo trip ka plus point? Favourite insaan already aa gaya.'},
+  {id:'CzX9AwKqyuj8PniIe0', film:'Munna Bhai M.B.B.S.', tags:['munna bhai','munnabhai','circuit','sanjay dutt'], credit:'ACKO India',
+    caption:'Itinerary banane ke liye Circuit ko bulaya tha. Ab dono ko raasta nahi pata.'},
+  {id:'L6EoFEiAl6GgW6yqK6', film:'Om Shanti Om', tags:['om shanti om','srk','shah rukh khan'], credit:'THE NAAG',
+    caption:'POV: trip ka ek reel banaya aur andar ka Filmfare speech ready hai.'},
+  {id:'WsptbDSxWfGgR7NcKh', film:'Akshay Kumar', tags:['akshay','akshay kumar'], credit:'Lodha Group India',
+    caption:'Jab kisi aur ne spreadsheet banayi aur tumhe bas thumbs-up bhejna hai.'}
+];
+function nextMeme(tag='') {
+  const ids = filmReactions.flatMap((clip,i)=>!tag || clip.tags.includes(tag) ? [memeCaptions.length+i] : []);
+  const previous = history.filter(message=>ids.includes(message.meme)).at(-1);
+  return previous ? ids[(ids.indexOf(previous.meme)+1)%ids.length] : ids[Math.floor(Math.random()*ids.length)];
+}
+function filmRequest(query){
+  const match = query.match(/^(?:(?:please )?(?:send|show|give|generate|make)(?: me)? (?:an? )?)?(.+?)(?: ka| ki| wala| wali)? (?:memes?|gifs?)(?: please| dikhao| bhejo)?$/);
+  if(!match) return null;
+  const tag = match[1];
+  if(['bollywood','filmi','filmy'].includes(tag)) return '';
+  return filmReactions.some(clip=>clip.tags.includes(tag)) ? tag : null;
+}
+function drawFilmReaction(bubble,clip){
+  const caption=document.createElement('span');
+  caption.className='meme-reaction';
+  caption.textContent=clip.caption;
+  bubble.append(caption);
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const img=document.createElement('img');
+    img.className='meme-reaction';
+    img.alt=clip.film+' reaction';
+    img.referrerPolicy='no-referrer';
+    img.onerror=()=>img.remove();
+    img.src='https://media.giphy.com/media/'+clip.id+'/200.gif';
+    bubble.append(img);
+  }
+  const source=document.createElement('a');
+  source.href='https://giphy.com/gifs/'+clip.id;
+  source.target='_blank';source.rel='noopener noreferrer';
+  source.textContent=clip.film+' · '+clip.credit+' on GIPHY';
+  bubble.append(source);
 }
 function say(text,who='desk',link=null,offers=[],meme=null){
   const message={id:randomId(),text,who,link,offers,sender:botLabel()};
@@ -267,7 +310,9 @@ function drawChat(){
   const log=$('#messages');
   log.innerHTML=history.map(m=>'<div class="bubble '+(m.who==='me'?'me':'')+'">'+(m.who==='me'?'':'<small>'+escape(m.sender||'Booking desk')+'</small><br>')+escape(m.text)+(m.link&&/^#(trips|explore|experience)(\?|$)/.test(m.link.href)?'<a class="chat-link" href="'+escape(m.link.href)+'">'+escape(m.link.label)+' →</a>':'')+'</div>').join('');
   history.forEach((message,index)=>{
-    if(message.who==='desk' && Number.isInteger(message.meme) && memeCaptions[message.meme]){
+    const clip=Number.isInteger(message.meme) && filmReactions[message.meme-memeCaptions.length];
+    if(message.who==='desk' && clip) drawFilmReaction(log.children[index],clip);
+    else if(message.who==='desk' && Number.isInteger(message.meme) && memeCaptions[message.meme]){
       const caption = memeCaptions[message.meme];
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const reaction = document.createElement(reduced?'span':'img');
@@ -361,8 +406,9 @@ async function chatAnswer(raw){
     say(own.length?own.slice(0,3).map(t=>t.question+'\n'+(t.reply?'Operator: '+t.reply:'Awaiting an operator reply')).join('\n\n'):'You have no enquiries with the operator.','desk',{href:'#trips',label:'View enquiries'});return 'answered';
   }
   if(activeVendor){
-    if(/^(?:(?:please )?(?:send|show|generate|make)(?: me)? (?:a |an )?)?(?:bollywood|filmy|filmi) (?:memes?|gifs?)(?: please| dikhao| bhejo)?$/.test(query)){
-      say('Picture shuru…','desk',null,[],nextMeme(true));return 'contact';
+    const tag=filmRequest(query);
+    if(tag!==null){
+      say('Picture shuru…','desk',null,[],nextMeme(tag));return 'contact';
     }
     if(/^(?:(?:please )?(?:send|show|generate|make)(?: me)? (?:a |an )?)?(?:(?:funny|meme) )?(?:meme|gif)(?: please)?$/.test(query)){
       say('From the adventure group chat…','desk',null,[],nextMeme());return 'contact';
