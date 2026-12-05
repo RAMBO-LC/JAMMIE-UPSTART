@@ -8,7 +8,15 @@ function saved(key, fallback) {
   try {return JSON.parse(localStorage.getItem('adventure-'+key)) ?? fallback;} catch {return fallback;}
 }
 function store(key,value){localStorage.setItem('adventure-'+key,JSON.stringify(value));}
-let visitor = saved('visitor',null) || 'Guest-'+crypto.randomUUID().slice(0,8);
+function randomId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2,'0')).join('');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
+let visitor = saved('visitor',null) || 'Guest-'+randomId().slice(0,8);
 store('visitor',visitor);
 let db, generation=0, operatorTab='Enquiries', inventoryFilter='', noticeTimer, bookingReference;
 let drafts=saved('drafts',{}), history=saved('chat',[]), pending=saved('pending',null);
@@ -57,11 +65,20 @@ function home(){
   '<section class="wrap section">'+heading('Choose your adventure','<a class="link" href="#explore">View all →</a>')+'<div class="grid">'+db.products.slice(4).map(p=>detailLink(p,true)).join('')+'</div></section>'+
   '<section class="wrap section faq">'+heading('Frequently asked questions')+faq.map(([q,a])=>'<details><summary>'+q+'</summary><p>'+a+'</p></details>').join('')+'</section>';
 }
-function options(values,selected){return values.map(v=>'<option '+(v===selected?'selected':'')+' value="'+escape(v)+'">'+escape(v)+'</option>').join('');}
 function explore(){
-  const q=params(),term=q.get('q')||'', city=q.get('city')||'', category=q.get('category')||'';
+  const query=params(), term=query.get('q')||'', city=query.get('city')||'', category=query.get('category')||'';
   const results=db.products.filter(p=>(!city||p.city===city)&&(!category||p.category===category)&&[p.name,p.city,p.category].join(' ').toLowerCase().includes(term.toLowerCase().trim()));
-  return '<section class="wrap page"><a class="crumb" href="#home">← Explore home</a><h1>'+escape(city?'Experiences in '+city:category?category+' experiences':'Explore experiences')+'</h1><div class="filters"><select class="control" data-filter="city" aria-label="Destination"><option value="">All destinations</option>'+options(Object.keys(cities),city)+'</select><select class="control" data-filter="category" aria-label="Activity"><option value="">All activities</option>'+options([...new Set(db.products.map(p=>p.category))],category)+'</select>'+(q.size?'<a class="secondary" href="#explore">Clear filters</a>':'')+'</div><p class="sub">'+results.length+' experience'+(results.length===1?'':'s')+(term?' matching “'+escape(term)+'”':'')+'</p>'+(results.length?'<div class="grid">'+results.map(p=>detailLink(p)).join('')+'</div>':'<div class="empty">No experiences match these filters. Try another activity or destination.</div>')+'</section>';
+  const title=city?'Experiences in '+city:category?category+' experiences':'Explore experiences';
+  return `<section class="wrap page"><a class="crumb" href="#home">← Explore home</a><h1>${escape(title)}</h1>
+    <p class="sub">${results.length} experience${results.length===1?'':'s'}${term?' matching “'+escape(term)+'”':''}</p>
+    ${results.length?'<div class="grid">'+results.map(p=>detailLink(p)).join('')+'</div>':'<div class="empty">No experiences found. Choose another category above or search again.</div>'}</section>`;
+}
+function updateCategoryBar(isExplore){
+  const active=isExplore ? params().get('category') : '';
+  for(const link of document.querySelectorAll('#shortcuts a')){
+    if(link.textContent.trim()===active) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
 }
 function departures(id){return db.slots.filter(s=>s.product===id);}
 function draft(p){
@@ -129,6 +146,7 @@ function guide(){
 function render(){
   const r=route();
   document.body.classList.toggle('guide-page',r==='guide');
+  updateCategoryBar(r==='explore');
   for(const [selector,page] of [['.guide-nav','guide'],['.discovery-nav','explore']]){
     if(r===page)$(selector).setAttribute('aria-current','page');
     else $(selector).removeAttribute('aria-current');
@@ -149,7 +167,7 @@ async function loadPage(remember=true){
       if(seq!==generation)return;
       const m=memory();if(!m.visitor)db.memories.push(m);Object.assign(m,{product:id,visitor});
     }
-    bookingReference='OG-'+crypto.randomUUID().slice(0,8).toUpperCase();
+    bookingReference='OG-'+randomId().slice(0,8).toUpperCase();
     render();
     if(route()==='guide'){
       try{await openChat(state);if(seq===generation)$('#guide-status').hidden=true;}
@@ -206,7 +224,7 @@ function updateChatIdentity() {
 }
 let messageWrites=Promise.resolve();
 function say(text,who='desk',link=null,offers=[]){
-  const message={id:crypto.randomUUID(),text,who,link,offers,sender:botLabel()};
+  const message={id:randomId(),text,who,link,offers,sender:botLabel()};
   history.push(message);persistThread();drawChat();
   const payload={action:'thread-message',vendor:activeVendor,product:chatProduct()?.id || '',message};
   const guest=visitor;
@@ -443,7 +461,6 @@ $('#search').addEventListener('submit',event=>{event.preventDefault();location.h
 window.addEventListener('hashchange',()=>{if($('#chat').open)$('#chat').close();window.scrollTo(0,0);loadPage();});
 document.addEventListener('change',event=>{
   const target=event.target;
-  if(target.dataset.filter){const q=params();target.value?q.set(target.dataset.filter,target.value):q.delete(target.dataset.filter);location.hash='explore?'+q;}
   if(target.id==='inventory-product'){inventoryFilter=target.value;render();}
   if(target.closest('#booking')){
     if(target.name==='day'){
@@ -464,7 +481,7 @@ async function sendChat(message){
     // Library lookups already record their outcome in the vendor-answer transaction.
     if (vendor && outcome && message.trim()) {
       try {
-        const id = crypto.randomUUID();
+        const id = randomId();
         const detail = outcome === 'contact' ? {} : {question:message.trim(),reply:history[history.length-1].text};
         await action({action:'vendor-turn',vendor,product:productId,outcome,id,channel:$('#reply-route').value,...detail});
         if (outcome === 'pending' && pending) {

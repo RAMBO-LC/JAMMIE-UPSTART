@@ -22,7 +22,7 @@ Two fictional operators share a catalogue of 15 sample experiences in five desti
 
 Guest demo mode opens the OkGhumo operator console on loopback. Use Firebase mode to exercise customer and vendor access controls. To start with fresh fictional records, stop the server, move `.demo.sqlite3` to a backup filename, clear this origin’s browser storage, and restart.
 
-The visual reference is the supplied Bucketlistt homepage capture from 5 December 2026. Destination and experience photography excerpts come from that capture. The hero photograph comes from the public Bucketlistt homepage. The Encore storefront uses the earlier Bucketlistt layout with an illustrated activity bar, full-width photo banner and destination rail. Orange accents and cream surfaces carry the Encore palette. These assets are included as local visual references for the team’s prototype. Production use would need independently cleared imagery and branding.
+The visual reference is the supplied Bucketlistt homepage capture from 5 December 2026. Destination and experience photography excerpts come from that capture. The hero photograph comes from the public Bucketlistt homepage. The Encore storefront uses the earlier Bucketlistt layout with a photo category bar, full-width photo banner and destination rail. Orange accents and cream surfaces carry the Encore palette. The storefront, account pages and operator dashboard share the same category bar. Select a photo or label to open its experience listings. These assets are included as local visual references for the team’s prototype. Production use would need independently cleared imagery and branding.
 
 ## Vendor assistants
 
@@ -82,7 +82,7 @@ The installed local setup uses OpenClaw profile `encore-store`, agent `encore`, 
 
 ## Firebase signup
 
-Create an account with email and password, verify the email link, and link a mobile number with an SMS code. Returning travellers sign in with email and password. Account creation grants customer access. On the Vendor signup tab the verified user activates their assigned workspace with a single-use invitation issued for the same email address. Invitations expire after 48 hours. A trusted administrator issues one from the app directory using the same database as the server, for example `AIDEX_DB=/path/to/workspace.sqlite3 python3 operator_access.py ridge operator@example.test`. Existing Firebase `operator_vendor` claims are also supported. The backend verifies Firebase ID tokens, checks revocation, and derives the traveller identity from the UID. Signing out clears the storefront's browser cache. Selecting WhatsApp on an enquiry is a separate choice.
+Create an account with email and password, verify the email link, and link a mobile number with an SMS code. Returning travellers sign in with email and password. Open the storefront and operator dashboard at the same site address and port in the same browser profile to share a sign-in. Account creation grants customer access. On the Vendor signup tab the verified user activates their assigned workspace with a single-use invitation issued for the same email address. Invitations expire after 48 hours. A trusted administrator issues one from the app directory using the same database as the server, for example `AIDEX_DB=/path/to/workspace.sqlite3 python3 operator_access.py ridge operator@example.test`. Existing Firebase `operator_vendor` claims are also supported. The backend verifies Firebase ID tokens, checks revocation, and derives the traveller identity from the UID. Signing out clears the storefront's browser cache. Selecting WhatsApp on an enquiry is a separate choice.
 
 For a reproducible local run, use Python 3.11 or later, Node.js 22 and the Firebase CLI. From the app directory run the following in one terminal.
 
@@ -101,7 +101,9 @@ FIREBASE_WEB_API_KEY=demo-key FIREBASE_AUTH_DOMAIN=demo-encore.firebaseapp.com \
 FIREBASE_APP_ID=1:123:web:demo .venv/bin/python server.py 8796
 ```
 
-The emulator is for backend development. The signup page accepts accounts only when connected to hosted Firebase. In guest and emulator previews it shows account availability before collecting credentials.
+For an evaluator walkthrough, open http://127.0.0.1:8796/account.html?role=vendor and create an account with a fictional email and password. Select Open OkGhumo workspace, then Open my dashboard. The storefront on port 8796 shares the session. The loopback emulator skips email and SMS verification. Accounts last for the emulator session unless you configure emulator export/import.
+
+To share the evaluator on the same Wi-Fi, leave the emulator and app on port 8796 running. From the app directory run `python3 evaluator_lan.py "$(ipconfig getifaddr en0)"` on macOS. Open `http://<Wi-Fi-IP>:8796/account.html?role=vendor` on the evaluator’s device. Use fictional credentials on this HTTP demo. Stop the LAN process to stop sharing.
 
 For a hosted project, enable Email/Password and Phone under Authentication, authorize the site domain, configure allowed SMS regions and review Firebase SMS billing. Set the four Firebase web configuration variables above from that project. Remove `FIREBASE_AUTH_EMULATOR_HOST` and provide server-side Application Default Credentials for the same project with access to read Auth users. Use a separate private database and an HTTPS deployment. Only the public web app settings reach the browser. [Firebase phone authentication](https://firebase.google.com/docs/auth/web/phone-auth)
 

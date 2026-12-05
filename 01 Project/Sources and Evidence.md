@@ -36,3 +36,8 @@ Wikimedia Commons photographs are used as illustrations for fictional activities
 | Amer Courtyard Heritage Walk | Jakub Hałun | [Original photograph](https://commons.wikimedia.org/wiki/File:20191219_Fort_Amber,_Amer,_Jaipur_0955_9481.jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 | Nakki Lake Birdwatching Walk | CorrectKnowledge | [Original photograph](https://commons.wikimedia.org/wiki/File:Nakki_Lake_during_daytime.JPG) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
 | Nahargarh Ridge Cycle Ride | Sanyam Bahga | [Original photograph](https://commons.wikimedia.org/wiki/File:Nahargarh_13.jpg) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
+
+## Activity navigation photographs · 5 December 2026
+
+- Hot Air Balloon uses a cropped [photograph by Adrian Pingstone](https://commons.wikimedia.org/wiki/File:Hotair.balloon.2.750pix.jpg), released into the public domain.
+- Zipline uses a cropped [U.S. Army photograph by Cpl. Han-byeol Kim](https://commons.wikimedia.org/wiki/File:Relieving_stress_and_anxiety_outdoors_130607-A-WG463-092.jpg), public domain in the United States.

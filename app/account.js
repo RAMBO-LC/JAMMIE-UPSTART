@@ -13,7 +13,7 @@
   let creating = params.get('mode') !== 'signin', confirmation, verifier, busy = false;
   el('retry-settings').onclick = () => location.reload();
   const {config, auth, sdk} = await window.encoreSession;
-  if (!auth || config.emulator) {
+  if (!auth) {
     el('title').textContent = vendor ? 'Vendor sign-in is offline' : 'Customer sign-in is offline';
     el('description').textContent = 'This storefront has no live sign-in service connected. You can still browse the adventure catalogue.';
     if (!auth && config.signupUrl) {
@@ -21,10 +21,6 @@
       el('continue').textContent = 'Check account availability';
     } else {
       el('retry-settings').hidden = false;
-      if(config.emulator){
-        el('description').textContent = 'This preview uses a local emulator. Real accounts require the storefront connected to hosted Firebase.';
-        return;
-      }
       el('continue').href = '/';
       el('continue').textContent = 'Browse adventures';
     }
@@ -33,6 +29,12 @@
   }
   const credentialForm = el('credentials');
   const password = credentialForm.elements.password;
+  if (config.emulator) {
+    const invite = el('vendor-step').elements.invite;
+    invite.closest('label').hidden = true;
+    invite.required = false;
+    el('vendor-step').querySelector('button').textContent = 'Open OkGhumo workspace';
+  }
   let workspace, lookupUid, lookupError = false;
   async function checkWorkspace(user) {
     lookupUid = user.uid;
@@ -52,12 +54,12 @@
     for (const id of ['credentials','email-step','phone-step','code-step','vendor-step','workspace-retry','continue']) el(id).hidden = true;
     el('signout').hidden = !user;
     el('auth-mode').hidden = !!user;
-    const step = !user ? 'credentials' : !user.emailVerified ? 'email-step' : !user.phoneNumber ? (confirmation ? 'code-step' : 'phone-step') : 'continue';
+    const step = !user ? 'credentials' : config.emulator ? 'continue' : !user.emailVerified ? 'email-step' : !user.phoneNumber ? (confirmation ? 'code-step' : 'phone-step') : 'continue';
     if (vendor && step === 'continue' && !workspace) {
       if (lookupUid !== user.uid) checkWorkspace(user);
       if (workspace === null) {
         el('title').textContent = 'Connect your business';
-        el('description').textContent = 'Enter the invitation issued to ' + user.email + ' for your listed business.';
+        el('description').textContent = config.emulator ? 'Connect this local account to the fictional OkGhumo business.' : 'Enter the invitation issued to ' + user.email + ' for your listed business.';
         el('vendor-step').hidden = false;
         el('progress').textContent = 'Business access';
       } else {
@@ -87,10 +89,14 @@
       'code-step':'Enter the six-digit code sent to ' + el('phone-step').elements.phone.value.trim() + '.',
       continue:'Signed in as ' + (user?.email || '') + '. Your email and mobile number are verified.'
     }[step];
+    if (config.emulator) {
+      el('progress').textContent = 'Local evaluator demo';
+      el('description').textContent = user ? 'Signed in locally as ' + user.email : 'Use a fictional email and a password for this local demo.';
+    }
     el('create-mode').setAttribute('aria-pressed',String(creating));
     el('login-mode').setAttribute('aria-pressed',String(!creating));
     el('submit-email').textContent = creating ? 'Create account' : 'Sign in';
-    el('reset-password').hidden = creating;
+    el('reset-password').hidden = creating || !!config.emulator;
     password.minLength = creating ? 6 : 1;
     el('password-help').hidden = !creating;
     password.autocomplete = creating ? 'new-password' : 'current-password';
@@ -127,7 +133,7 @@
     const email = credentialForm.elements.email.value.trim();
     if (creating) {
       const {user} = await sdk.createUserWithEmailAndPassword(auth,email,password.value);
-      await sdk.sendEmailVerification(user);
+      if (!config.emulator) await sdk.sendEmailVerification(user);
     } else {
       await sdk.signInWithEmailAndPassword(auth,email,password.value);
     }
@@ -169,7 +175,7 @@
   handle('change-phone','click',() => { confirmation = null; el('code-step').reset(); });
   async function activate() {
     const response = await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action:'activate-workspace',invite:el('vendor-step').elements.invite.value.trim()})});
+      body:JSON.stringify({action:'activate-workspace',demo:!!config.emulator,invite:el('vendor-step').elements.invite.value.trim()})});
     const result = await response.json();
     if (!response.ok) {status.textContent = result.error || 'Could not activate this workspace.';return;}
     workspace = result.vendor;

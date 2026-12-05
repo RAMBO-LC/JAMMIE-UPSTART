@@ -1,0 +1,47 @@
+#shortcuts {
+  display: flex;
+  justify-content: safe center;
+  gap: clamp(12px, 2vw, 30px);
+  overflow-x: auto;
+  padding: 6px 12px;
+  border-block: 1px solid #e5d6c7;
+  background: #fff4e6;
+  color: #2b2018;
+  font: 600 12px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+}
+
+#shortcuts a {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: 54px;
+  padding: 3px 4px;
+  white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
+}
+
+#shortcuts img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+#shortcuts a:hover,
+#shortcuts a[aria-current="page"] {
+  color: #994000;
+  box-shadow: inset 0 -2px currentColor;
+}
+
+#shortcuts a:focus-visible {
+  outline: 2px solid #994000;
+  outline-offset: 1px;
+}
+
+@media (max-width: 560px) {
+  #shortcuts {gap: 8px; font-size: 11px}
+  #shortcuts img {width: 28px; height: 28px}
+}
