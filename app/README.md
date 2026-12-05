@@ -52,6 +52,10 @@ Booking requires the traveller to confirm on the review form. For weight-limited
 
 Run `python3 -m unittest -v test_vendor_assistant` from `app/` for isolated SQLite/HTTP regression and simulated-runner cases. No installed model or external account is needed for this suite.
 
+In a vendor chat, try **send me a meme** for a captioned animated reaction. Routine catalogue answers occasionally include one. The browser saves the reaction with its message and shows its caption when reduced motion is enabled. The local server renders three original GIF designs with Pillow when available and includes pre-rendered copies for other installations.
+
+Run `python3 app/tests/live_vendor_api.py` from the repository root to check the supplied queries and supplemental cases through the storefront API with local Ollama. The harness uses temporary mock inventory and checks all five operator dashboards. A fixture that requires an unpublished policy can fail while the assistant correctly assigns it to staff.
+
 ## Vendor assistants
 
 Open [Business answer desk](http://127.0.0.1:8787/business.html) to open the single OkGhumo operator workspace. Publish or pause a question, its alternative phrasings and the approved reply. Each vendor has a separate library. An experience-specific reply takes precedence over a business-wide reply. Customer questions reaching the library appear with a frequency count and can be used to prepare a new answer.

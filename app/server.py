@@ -16,6 +16,7 @@ import sys
 import time
 import uuid
 import vendor_desk
+import vendor_memes
 import vendor_assistant
 import operator_access
 
@@ -505,6 +506,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.api(200,[dict(r) for r in rows])
             return
         path = url.path.lstrip("/") or "index.html"
+        meme = re.fullmatch(r"assets/meme-([0-2])[.]gif", path)
+        if meme:
+            self.send_content(200,"image/gif",vendor_memes.render(int(meme[1])))
+            return
         if path not in {"index.html","app.js","style.css","business.html","business.js","business.css","category-nav.css","auth.js","account.html","account.js"} and not re.fullmatch(r"assets/[a-z0-9-]+\.(avif|webp|png)",path):
             self.send_error(404);return
         file = ROOT / path

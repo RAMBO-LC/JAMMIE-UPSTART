@@ -65,6 +65,8 @@ def initialize(db):
     db.execute("CREATE TABLE IF NOT EXISTS wa_inbound(message_id TEXT PRIMARY KEY)")
     if "preference" not in {r["name"] for r in db.execute("PRAGMA table_info(vendor_memory)")}:
         db.execute("ALTER TABLE vendor_memory ADD COLUMN preference TEXT DEFAULT ''")
+    if "slot" not in {r["name"] for r in db.execute("PRAGMA table_info(vendor_memory)")}:
+        db.execute("ALTER TABLE vendor_memory ADD COLUMN slot TEXT")
     for table in ("wa_jobs", "wa_recipients"):
         if "service_until" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
             db.execute(f"ALTER TABLE {table} ADD COLUMN service_until INTEGER")
@@ -203,7 +205,7 @@ def handle(db,data,products,clean,candidate=None):
         for item in asked:
             match = published_match(rows,item["product"],item["question"])
             item["individual"] = bool(re.search(REVIEW_PATTERN,item["question"],re.I)) or bool(db.execute(
-                "SELECT 1 FROM tickets WHERE question=? AND product=? AND context LIKE ? AND reason='Individual operator decision' LIMIT 1",
+                "SELECT 1 FROM tickets WHERE question=? AND product=? AND context LIKE ? AND reason LIKE 'Individual operator decision%' LIMIT 1",
                 (item["question"],item["product"],VENDORS[vendor]+" · %")).fetchone())
             item["answer_id"] = match["id"] if match and not item["individual"] else None
         tickets=[dict(r) for r in db.execute("SELECT * FROM tickets ORDER BY rowid DESC") if owns_ticket(vendor,r)]
@@ -243,13 +245,23 @@ def handle(db,data,products,clean,candidate=None):
     if action=="vendor-answer":
         baseline,facts,updates=evidence(db,data,products,clean)
         decision=vendor_assistant.validated(candidate,baseline,facts)
-        restricted=decision["escalate"] and decision["reason"] in ("Operator review required","Operator or cross-vendor review","Conflicting catalogue and published answer")
+        reason = decision["reason"]
+        handoff_note = ""
+        for prefix in (vendor_assistant.REVIEW_PREFIX, vendor_assistant.MISSING_PREFIX):
+            if reason.startswith(prefix):
+                handoff_note = reason[len(prefix):]
+                break
+        restricted = decision["escalate"] and (reason.startswith(vendor_assistant.REVIEW_PREFIX) or reason in (
+            "Operator review required", "Operator or cross-vendor review", "Conflicting catalogue and published answer"))
         if updates:
-            db.execute("""INSERT INTO vendor_memory(visitor,vendor,guests,weight) VALUES(?,?,?,?)
+            db.execute("""INSERT INTO vendor_memory(visitor,vendor,guests,weight,slot) VALUES(?,?,?,?,?)
                 ON CONFLICT(visitor,vendor) DO UPDATE SET guests=COALESCE(excluded.guests,guests),
-                weight=COALESCE(excluded.weight,weight)""",(data["visitor"],vendor,updates.get("guests"),updates.get("weight")))
+                weight=CASE WHEN ? THEN NULL ELSE COALESCE(excluded.weight,weight) END, slot=COALESCE(excluded.slot,slot)""",
+                (data["visitor"],vendor,updates.get("guests"),updates.get("weight"),updates.get("slot"),bool(updates.get("clear_weight"))))
         match=None if decision["escalate"] else {"answer":decision["answer"]}
         reply = None if match else f"I’ve sent your question to {settings['handoff_owner']} at {VENDORS[vendor]}. The operator will follow up by the end of today (India time). You can track the enquiry in My trips."
+        if reply and handoff_note:
+            reply = handoff_note + " " + reply
         event=db.execute("INSERT INTO exchanges(vendor,product,visitor,question,answer,handoff_reply) VALUES(?,?,?,?,?,?)",
                          (vendor,scope,data["visitor"],question,match["answer"] if match else None,
                           reply))
@@ -261,7 +273,11 @@ def handle(db,data,products,clean,candidate=None):
         if match:
             queue_reply(db,ref,vendor,data["visitor"],data.get("channel"),match["answer"])
         else:
-            reason = "Individual operator decision" if restricted else "No approved reply" if settings["library_enabled"] else "Automatic replies paused"
+            reason = "No approved reply" if settings["library_enabled"] else "Automatic replies paused"
+            if restricted:
+                reason = "Individual operator decision"
+            if handoff_note:
+                reason += ". " + handoff_note
             channel = data.get("channel")
             if channel not in CHANNELS or not db.execute("SELECT 1 FROM reply_routes WHERE vendor=? AND channel=?", (vendor,channel)).fetchone():
                 channel = "My trips"

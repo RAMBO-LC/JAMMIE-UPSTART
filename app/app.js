@@ -220,8 +220,18 @@ function updateChatIdentity() {
   $('#chat .chat-head small').textContent = activeVendor ? db.vendors[activeVendor]+' · '+(chatProduct()?.name || 'Fictional booking demo') : 'Fictional booking demo';
 }
 let messageWrites=Promise.resolve();
-function say(text,who='desk',link=null,offers=[]){
+const memeCaptions = [
+  'Group chat: just browsing. Me: already packed.',
+  'Packing light this time. The snacks need their own bag.',
+  'Calendar: one free weekend. Brain: expedition mode.'
+];
+function nextMeme() {
+  const last = history.filter(message=>Number.isInteger(message.meme)).at(-1);
+  return last ? (last.meme+1)%memeCaptions.length : Math.floor(Math.random()*memeCaptions.length);
+}
+function say(text,who='desk',link=null,offers=[],meme=null){
   const message={id:randomId(),text,who,link,offers,sender:botLabel()};
+  if(Number.isInteger(meme)) message.meme=meme;
   history.push(message);persistThread();drawChat();
   const payload={action:'thread-message',vendor:activeVendor,product:chatProduct()?.id || '',message};
   const guest=visitor;
@@ -252,6 +262,18 @@ function drawChat(){
   const log=$('#messages');
   log.innerHTML=history.map(m=>'<div class="bubble '+(m.who==='me'?'me':'')+'">'+(m.who==='me'?'':'<small>'+escape(m.sender||'Booking desk')+'</small><br>')+escape(m.text)+(m.link&&/^#(trips|explore|experience)(\?|$)/.test(m.link.href)?'<a class="chat-link" href="'+escape(m.link.href)+'">'+escape(m.link.label)+' →</a>':'')+'</div>').join('');
   history.forEach((message,index)=>{
+    if(message.who==='desk' && Number.isInteger(message.meme) && memeCaptions[message.meme]){
+      const caption = memeCaptions[message.meme];
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reaction = document.createElement(reduced?'span':'img');
+      reaction.className='meme-reaction';
+      if(reduced) reaction.textContent=caption;
+      else {
+        reaction.alt=caption+' A duck wheels a suitcase.';
+        reaction.src='assets/meme-'+message.meme+'.gif';
+      }
+      log.children[index].append(reaction);
+    }
     for(const id of message.offers || []){
       const item=product(id);if(!item)continue;
       const card=document.createElement('div');
@@ -331,6 +353,9 @@ async function chatAnswer(raw){
     say(own.length?own.slice(0,3).map(t=>t.question+'\n'+(t.reply?'Operator: '+t.reply:'Awaiting an operator reply')).join('\n\n'):'You have no enquiries with the operator.','desk',{href:'#trips',label:'View enquiries'});return 'answered';
   }
   if(activeVendor){
+    if(/^(?:(?:please )?(?:send|show|generate|make)(?: me)? (?:a |an )?)?(?:(?:funny|meme) )?(?:meme|gif)(?: please)?$/.test(query)){
+      say('From the adventure group chat…','desk',null,[],nextMeme());return 'contact';
+    }
     if(/^(hi|hey|hello)$/.test(query)){say(db.profiles[activeVendor].greeting);return 'contact';}
     const preference=text.match(/^(?:i prefer |remember that |remember my preference )(.+)$/i);
     if(preference || query==='my preference'){
@@ -375,11 +400,18 @@ async function askVendor(question,p,operatorReview=false){
   if(p && result.updates && Object.keys(result.updates).length){
     const d=draft(p);
     if(result.updates.guests)d.guests=result.updates.guests;
+    if(result.updates.clear_weight)d.weights='';
     if(result.updates.weight)d.weights=String(result.updates.weight);
     store('drafts',drafts);
     if(route()==='experience')render();
   }
-  if(result.answer)say(result.answer);
+  if(result.answer){
+    const routine = result.decision?.intent==='catalogue' && result.decision.facts_used.every(
+      key=>['price','food','description','duration','meeting'].includes(key) || key.startsWith('listing:'));
+    const recent = history.filter(message=>message.who==='desk').slice(-3);
+    const meme = routine && !recent.some(message=>Number.isInteger(message.meme)) ? nextMeme() : null;
+    say(result.answer,'desk',null,[],meme);
+  }
   else {say(result.reply,'desk',{href:'#trips',label:'Track enquiry'});db=await fetchState();if(route()==='experience')render();}
 }
 async function switchVendor(id, experienceId=''){

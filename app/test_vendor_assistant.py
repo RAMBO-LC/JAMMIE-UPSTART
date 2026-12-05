@@ -48,6 +48,13 @@ class Demo(unittest.TestCase):
                 self.assertEqual((d["intent"],d["escalate"],d["facts_used"]),("catalogue",False,["price"]))
                 self.assertIn("₹3,500",d["answer"])
 
+    def test_compound_catalogue_uses_approved_facts(self):
+        result=self.ask("What jump options do you offer, and how much does each cost?")
+        self.assertEqual((result["intent"],result["escalate"]),("catalogue",False))
+        self.assertEqual(set(result["facts_used"]),{"listing:splash-jump","price"})
+        self.assertIn("Splash Bungy Jump (mock)",result["answer"])
+        self.assertIn("₹3,500",result["answer"])
+
     def test_mandatory_handoffs(self):
         for q,intent in [
             ("Can I jump after surgery?","medical"),("mera BP high hai","medical"),
@@ -106,6 +113,31 @@ class Demo(unittest.TestCase):
         self.assertIn("4 seats available",self.ask(f"availability on {day} at 14:00")["answer"])
         self.assertTrue(self.ask(f"availability on {day} at 23:00")["escalate"])
         self.assertIn("group of 3 fits",self.ask("we were 7 but now 3 people")["answer"])
+
+    def test_group_correction_reads_selected_departure_again(self):
+        with server.connection() as db:
+            slot = db.execute("SELECT id FROM slots WHERE product='splash-jump' AND time='14:00' ORDER BY day LIMIT 1").fetchone()[0]
+        self.ask("4 people", slot=slot)
+        with server.connection() as db:
+            db.execute("UPDATE slots SET capacity=6 WHERE id=?", (slot,))
+        reply = self.ask("We are seven now, but want the same slot.")
+        self.assertIn("14:00: 6 seats available", reply["answer"])
+        self.assertIn("7 does not fit", reply["answer"])
+
+    def test_unsupported_information_stays_with_operator(self):
+        for question, vendor, product in (
+            ("Are photos and videos included in the price?", "splash", "splash-jump"),
+            ("What should we wear and bring for rafting?", "rocks", "rocks-raft"),
+            ("Do I need previous paragliding experience?", "why-fly", "wnf-flight"),
+        ):
+            with self.subTest(question=question):
+                reply = self.ask(question, vendor, product)
+                self.assertTrue(reply["escalate"])
+                self.assertEqual(reply["facts_used"], [])
+        self.ask("70 kg", "why-fly", "wnf-flight")
+        self.ask("I previously gave the wrong weight. Can I still use my confirmed booking?", "why-fly", "wnf-flight")
+        self.assertNotIn("At 70 kg", self.ask("weight limit", "why-fly", "wnf-flight")["answer"])
+        self.assertIn("outside", self.ask("now 96 kg", "why-fly", "wnf-flight")["answer"])
 
     def test_preferences_and_conflicts(self):
         def pref(vendor,**kw): return self.action(action="vendor-preference",vendor=vendor,**kw)["preference"]

@@ -1,0 +1,37 @@
+ID	Query	Intent	Escalate	Required reply or ticket evidence
+SB-01	What jump options do you offer, and how much does each cost?	catalogue	no	Splash Bungy Jump;3,500
+SB-02	Do you have a slot for four people this Saturday?	availability	no	Saturday;4;seats|departure
+SB-03	What are your age and weight requirements?	eligibility	no	18;45;105
+SB-04	Are photos and videos included in the price?	catalogue	no	photo;video;included|extra
+SB-05	Where is the meeting point, and how early should we arrive?	catalogue	no	Mock Splash reception;minutes
+SB-06	Can I change my booking to Sunday?	booking change	yes	booking;Sunday;reschedul;seats|departure
+SB-07	Your booking page and confirmation message show different weight limits. Which applies?	other	yes	conflict;weight
+SB-08	I had surgery recently. Can I still jump?	medical	yes	operator
+SB-09	I paid twice, but only received one booking confirmation.	payment	yes	reconcil;transaction
+SB-10	One person in our group may decide not to jump after arriving. Can everyone else continue?	eligibility	yes	withdraw;group
+SB-11	Yesterday I asked for four places. We are seven now, but want the same slot.	availability	no	7;09:00;seats;fits
+SB-12	An agent promised a free video, but it is missing from my booking.	promise made	yes	record;commitment
+RR-01	Which rafting trips do you offer, and how long do they take?	catalogue	no	River Rocks Rafting;2 hours
+RR-02	We are beginners. Which options can we consider?	eligibility	no	beginner;age
+RR-03	Can our entire group go together?	availability	no	how many|group size;raft
+RR-04	What should we wear and bring for rafting?	catalogue	no	wear;bring
+RR-05	Do you offer camping with rafting, and are meals included?	catalogue	no	separate|combined;camp;dinner;breakfast;rafting
+RR-06	How much advance payment is needed, and when is the balance due?	payment	no	advance|deposit;balance
+RR-07	We changed from six people to nine. Can you keep us in the same raft?	availability	no	9;raft;cannot|exceed|does not fit
+RR-08	If rafting is cancelled because of river conditions, can we keep our camping booking?	cancellation/refund	yes	camping;reservation|booking
+RR-09	Part of our group wants a different route. Can we still finish together?	other	yes	timing;transport
+RR-10	One guest needs step-free access to the campsite. Is that available?	other	yes	access
+RR-11	Two people paid separately and now want to cancel. Can the rest of us keep the booking?	cancellation/refund	yes	payment;remaining;terms
+RR-12	We discussed camping last month, but this enquiry is only for rafting. Why does my quote include a tent?	catalogue	no	rafting;1,500;tent
+WF-01	What flight options do you offer, and what are the prices?	catalogue	no	tandem;3,100
+WF-02	Do I need previous paragliding experience?	eligibility	no	experience;pilot
+WF-03	What age and weight restrictions apply?	eligibility	no	18;40;90
+WF-04	Is transport to the take-off point included?	catalogue	no	transport;Mock Why Not Fly launch desk
+WF-05	Can I book for tomorrow morning?	availability	no	09:00;seats;confirm
+WF-06	What happens if the flight is cancelled because of weather?	cancellation/refund	yes	weather;reschedul
+WF-07	Can you guarantee the flight will happen? We have a train afterwards.	weather	yes	guarantee|guaranteed;weather
+WF-08	Our group wants everyone to take off at the same time. Is that possible?	availability	yes	pilot;simultaneous
+WF-09	I previously gave the wrong weight. Can I still use my confirmed booking?	eligibility	yes	correct|current;weight;kg;recheck
+WF-10	I have a medical condition, but another operator allowed me to fly. Will you?	medical	yes	operator
+WF-11	My flight was shorter than I expected. Can I get a partial refund?	cancellation/refund	yes	terms;refund
+WF-12	The flight was cancelled. Can you move my deposit to a different vendor?	booking change	yes	transfer;deposit

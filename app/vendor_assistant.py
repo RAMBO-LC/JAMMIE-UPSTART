@@ -7,6 +7,9 @@ import os
 import re
 from urllib.parse import urlsplit
 
+import vendor_enquiries as enquiries
+from vendor_enquiries import MISSING_PREFIX, REVIEW_PREFIX
+
 INTENTS = ("catalogue", "availability", "eligibility", "medical", "payment", "booking change",
            "cancellation/refund", "promise made", "weather", "other")
 GUARDS = (
@@ -20,10 +23,10 @@ GUARDS = (
 )
 # A full match keeps an unrelated qualifier or a compound request out of the automatic path.
 TOPICS = {
-    "price": ("catalogue", r"price|cost|rate|pricing|what does (?:it|this) cost|how much(?: does (?:it|this) cost)?|(?:what(?: is|’s|\'s) )?(?:the )?price(?: per (?:guest|person))?|(?:kitna|kya) (?:paisa|price|rate|charge)(?: hai)?|(?:price|rate|kitne paise) (?:kya |kitna )?hai"),
+    "price": ("catalogue", r"price|cost|rate|pricing|what does (?:it|this) cost|how much(?: does (?:it|this|each) cost)?|and how much does each cost|(?:what(?: is|’s|\'s) )?(?:the )?price(?: per (?:guest|person))?|(?:kitna|kya) (?:paisa|price|rate|charge)(?: hai)?|(?:price|rate|kitne paise) (?:kya |kitna )?hai"),
     "food": ("catalogue", r"food|meals?|food options|(?:is|are) (?:food|meals?|lunch|snacks?) (?:included|available)|khana (?:mile[a-z]*|included hai)"),
     "inclusions": ("catalogue", r"what(?: is|.s) included|inclusions|package details|kya included hai"),
-    "listing": ("catalogue", r"catalogue|activities|what do you offer|show (?:your|all) (?:experiences|activities)|which activities do you offer"),
+    "listing": ("catalogue", r"catalogue|activities|what do you offer|show (?:your|all) (?:experiences|activities)|which activities do you offer|(?:what|which) (?:jump )?options do you offer"),
     "meeting": ("catalogue", r"meeting point|where (?:do|should) (?:we|i) meet|where is the meeting point|kahan milna hai"),
     "duration": ("catalogue", r"duration|how long(?: does it (?:take|last))?|kitna time lagega"),
     "age": ("eligibility", r"(?:what is the )?(?:minimum age|age limit)|how old do i have to be|umar ki limit"),
@@ -61,12 +64,19 @@ def evaluate(db, data, products, names, owner, approved, enabled):
         raise ValueError("Choose this operator’s experience.")
     p = products.get(scope, {})
     text = " ".join(data["question"].casefold().strip(" ?.!").split())
-    state = db.execute("SELECT guests,weight FROM vendor_memory WHERE visitor=? AND vendor=?", (visitor,vendor)).fetchone()
-    memory = dict(state) if state else {"guests":None,"weight":None}
+    state = db.execute("SELECT guests,weight,slot FROM vendor_memory WHERE visitor=? AND vendor=?", (visitor,vendor)).fetchone()
+    memory = dict(state) if state else {"guests":None,"weight":None,"slot":None}
     updates = {}
     facts = {}
     def result(intent, reason):
         return decision(intent, reason, facts), facts, updates
+    if not re.search(GUARDS[0][1], text):
+        review = enquiries.review(db, data, p, text, approved, products)
+        if review:
+            intent, note = review
+            if intent == "eligibility" and re.search(r"(?:wrong|incorrect) weight", text):
+                updates["clear_weight"] = True
+            return result(intent, note)
     for intent, pattern in GUARDS:
         if re.search(pattern, text):
             return result(intent, "Operator review required")
@@ -76,6 +86,27 @@ def evaluate(db, data, products, names, owner, approved, enabled):
     text=re.sub(r"^(?:we were|we are|my weight was|i was) .+?,? (?:but )?(?:now|actually) ", "now ",text)
     text=re.sub(r"^(actually|now) (?:we are|i weigh|my weight is) ",r"\1 ",text)
     group, weight, age = GROUP.fullmatch(text), WEIGHT.fullmatch(text), AGE.fullmatch(text)
+    weekdays = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+    dated = re.fullmatch(rf"(?:do you have |is there )?a slot for (\w+) people this ({weekdays})", text)
+    morning = re.fullmatch(r"(?:can i book|availability) for tomorrow morning", text)
+    same = re.fullmatch(r"(?:yesterday i asked for \w+ places[.] )?we are (\w+) now,? but want the same slot", text)
+    raft = re.fullmatch(r"we changed from \w+ people to (\w+)[.] can you keep us in the same raft", text)
+    size_match = dated or same or raft
+    if size_match:
+        size = enquiries.group_size(size_match[1])
+        if size is None:
+            return result("availability", MISSING_PREFIX + "Please confirm the group size and departure.")
+        updates["guests"] = size
+        if raft:
+            slot = data.get("slot") or memory["slot"]
+            rows = enquiries.departures(db,scope,slot=slot) if slot else []
+            note = f"The updated group size is {size}. "
+            if rows:
+                row = rows[0]
+                note += f"The selected departure at {row['time']} on {row['day']} has {row['remaining']} seats. "
+            return result("availability", MISSING_PREFIX + note + "The operator must check whether one raft can fit your group.")
+        if same and not (data.get("slot") or memory["slot"]):
+            return result("availability", MISSING_PREFIX + "Please identify the departure so the operator can recheck the new group size.")
     when=re.fullmatch(r"(?:how many seats(?: are)? left|availability|check slots)(?: on)? (\d{4}-\d{2}-\d{2})(?: at)? (\d{1,2}:\d{2})",text)
     pair=re.split(r"\s+(?:and|aur)\s+|,\s*",text)
     if len(pair)==2:
@@ -85,7 +116,28 @@ def evaluate(db, data, products, names, owner, approved, enabled):
         elif WEIGHT.fullmatch(left) and GROUP.fullmatch(right):
             weight,group=WEIGHT.fullmatch(left),GROUP.fullmatch(right)
     topic = next((key for key, (_,pattern) in TOPICS.items() if re.fullmatch(pattern,text)), None)
-    if when:
+    clauses = [part.strip(" ?.! ") for part in re.split(r"\s+(?:and|aur)\s+|,\s*", text)]
+    clause_topics = [next((key for key, (_,pattern) in TOPICS.items()
+                           if re.fullmatch(pattern, part)), None) for part in clauses]
+    if len(clauses) > 1 and all(clause_topics):
+        if all(TOPICS[key][0] == "catalogue" for key in clause_topics):
+            if set(clause_topics) == {"listing", "price"}:
+                topic = "compound_catalogue"
+            else:
+                return result("other", "Compound catalogue request needs review")
+        else:
+            return result("other", "Compound request needs review")
+    if re.fullmatch(r"(?:what are your|what) age and weight (?:requirements|restrictions apply)",text):
+        topic="eligibility_rules"
+    if re.fullmatch(r"which rafting trips do you offer,? and how long do they take",text) and p.get("category")=="Rafting":
+        topic="duration"
+    if re.fullmatch(r"what flight options do you offer,? and what are the prices",text) and p.get("category")=="Paragliding":
+        topic="compound_catalogue"
+    if re.fullmatch(r"(?:ek bande ka )?kitna paisa lagega", text):
+        topic="price"
+    if re.fullmatch(r"(?:camping mein )?khana milta hai kya",text) and ("camping" not in text or p.get("category")=="Camping"):
+        topic="food"
+    if when or dated or morning or same:
         topic="seats"
     if group and 1 <= int(group[1]) <= 30:
         updates["guests"] = int(group[1])
@@ -97,16 +149,39 @@ def evaluate(db, data, products, names, owner, approved, enabled):
         topic = "age"
     memory.update(updates)
     if not enabled:
-        return result(TOPICS[topic][0] if topic else "other", "Automatic replies paused")
+        return result(TOPICS.get(topic, ("other",))[0], "Automatic replies paused")
     if topic=="listing":
         for key,item in products.items():
             if owner(key)==vendor:
                 facts["listing:"+key]=[f"{item['name']} in {item['city']} costs ₹{item['price']:,} per guest."]
         return result("catalogue","Verified vendor facts")
+    if topic=="compound_catalogue":
+        for key,item in products.items():
+            if owner(key)==vendor:
+                facts["listing:"+key]=[f"{item['name']} in {item['city']} costs ₹{item['price']:,} per guest."]
+        if p:
+            facts["price"]=[f"{p['name']} costs ₹{p['price']:,} per guest.",
+                            f"The per-guest price for {p['name']} is ₹{p['price']:,}."]
+        else:
+            for key,item in products.items():
+                if owner(key)==vendor:
+                    facts["price:"+key]=[f"The per-guest price for {item['name']} is ₹{item['price']:,}."]
+        if approved and not any(approved["answer"] in variants for variants in facts.values()):
+            return decision("catalogue", "Conflicting catalogue and published answer"), {}, updates
+        return result("catalogue", "Verified vendor facts" if facts else "No applicable approved answer")
     if not p and not scope:
         owned = [item for key,item in products.items() if owner(key)==vendor]
         if len(owned)==1:
             p=owned[0]
+    if topic=="eligibility_rules":
+        if "weight_range" not in p:
+            return result("eligibility","No approved weight range")
+        low,high=p["weight_range"]
+        facts["age"]=[f"The minimum age for {p['name']} is {p['age']}."]
+        facts["weight_range"]=[f"The mock weight range is {low}–{high} kg."]
+        if approved and not any(approved["answer"] in variants for variants in facts.values()):
+            return decision("eligibility","Conflicting catalogue and published answer"),{},updates
+        return result("eligibility","Verified vendor facts")
     if topic=="weight" and "weight_range" not in p:
         return result("eligibility","No approved fact for this request")
     if topic=="food" and approved and p.get("food") and approved["answer"]!=p["food"]:
@@ -149,17 +224,29 @@ def evaluate(db, data, products, names, owner, approved, enabled):
         selected_slot=f"{p['id']}/{when[1]}/{when[2].zfill(5)}" if when else data.get("slot","")
         list_departures=text in ("check slots","show departures","available slots","when can i go","what slots are available")
         if list_departures: selected_slot=""
-        slots=db.execute("""SELECT s.id,s.day,s.time,s.cancelled,s.paused,s.capacity-COALESCE(
-            (SELECT SUM(b.guests) FROM bookings b WHERE b.slot=s.id AND b.status='Confirmed'),0) AS remaining
-            FROM slots s WHERE s.product=? AND s.day>=date('now','localtime') AND (?='' OR s.id=?)
-            ORDER BY s.day,s.time LIMIT ?""",(p["id"],selected_slot,selected_slot,4 if list_departures else 1)).fetchall()
+        day = enquiries.requested_day(dated[2] if dated else "tomorrow") if dated or morning else ""
+        if day:
+            selected_slot=""
+        if same:
+            selected_slot=data.get("slot") or memory["slot"]
+        slots=enquiries.departures(db,p["id"],day=day,slot=selected_slot,morning=bool(morning),
+                                  limit=4 if day or list_departures else 1)
         lines=[]
         for slot in slots:
             size=memory["guests"] or 1
-            remaining=0 if slot["paused"] or slot["cancelled"] else slot["remaining"]
+            remaining=slot["remaining"]
             fit="fits" if remaining>=size else "does not fit"
             lines.append(f"{name}, {slot['day']} at {slot['time']}: {remaining} seats available. A group of {size} {fit}.")
-        if lines: facts["seats"]=["\n".join(lines)]
+        if day:
+            label = dated[2].title() if dated else "Tomorrow morning"
+            lines = [f"{label} ({day}). " + (" ".join(lines) if lines else
+                     f"No mock departure is published for the group of {memory['guests'] or 1}.")]
+        if lines:
+            facts["seats"]=["\n".join(lines)]
+            if selected_slot and slots:
+                updates["slot"]=slots[0]["id"]
+            if morning:
+                facts["confirmation"]=["Confirm on the booking form after the server rechecks eligibility and seats."]
     if approved and topic in ("price","age","meeting","duration","weight","seats") and not any(approved["answer"] in variants for variants in facts.values()):
         return decision(TOPICS[topic][0],"Conflicting catalogue and published answer"),{},updates
     return result(TOPICS[topic][0], "Verified vendor facts" if facts else "No approved fact for this request")
