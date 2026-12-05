@@ -223,11 +223,16 @@ let messageWrites=Promise.resolve();
 const memeCaptions = [
   'Group chat: just browsing. Me: already packed.',
   'Packing light this time. The snacks need their own bag.',
-  'Calendar: one free weekend. Brain: expedition mode.'
+  'Calendar: one free weekend. Brain: expedition mode.',
+  'DDLJ train scene loading... Hero abhi chai ki line mein hai.',
+  'Trip ka budget: indie film. Meri entry: full K3G.',
+  'ZNMD road trip ready! Teen dost. Ek driving licence.'
 ];
-function nextMeme() {
-  const last = history.filter(message=>Number.isInteger(message.meme)).at(-1);
-  return last ? (last.meme+1)%memeCaptions.length : Math.floor(Math.random()*memeCaptions.length);
+function nextMeme(bollywood=false) {
+  const first = bollywood ? 3 : 0;
+  const count = memeCaptions.length-first;
+  const last = history.filter(message=>Number.isInteger(message.meme) && message.meme>=first).at(-1);
+  return first + (last ? (last.meme-first+1)%count : Math.floor(Math.random()*count));
 }
 function say(text,who='desk',link=null,offers=[],meme=null){
   const message={id:randomId(),text,who,link,offers,sender:botLabel()};
@@ -269,7 +274,10 @@ function drawChat(){
       reaction.className='meme-reaction';
       if(reduced) reaction.textContent=caption;
       else {
-        reaction.alt=caption+' A duck wheels a suitcase.';
+        reaction.alt=caption+' '+(message.meme<3 ? 'A duck wheels a suitcase.' : [
+          'A train rolls past a steaming cup of chai.', 'A scarf flies above a red carpet.',
+          'Three friends ride through the hills in a convertible.'
+        ][message.meme-3]);
         reaction.src='assets/meme-'+message.meme+'.gif';
       }
       log.children[index].append(reaction);
@@ -353,6 +361,9 @@ async function chatAnswer(raw){
     say(own.length?own.slice(0,3).map(t=>t.question+'\n'+(t.reply?'Operator: '+t.reply:'Awaiting an operator reply')).join('\n\n'):'You have no enquiries with the operator.','desk',{href:'#trips',label:'View enquiries'});return 'answered';
   }
   if(activeVendor){
+    if(/^(?:(?:please )?(?:send|show|generate|make)(?: me)? (?:a |an )?)?(?:bollywood|filmy|filmi) (?:memes?|gifs?)(?: please| dikhao| bhejo)?$/.test(query)){
+      say('Picture shuru…','desk',null,[],nextMeme(true));return 'contact';
+    }
     if(/^(?:(?:please )?(?:send|show|generate|make)(?: me)? (?:a |an )?)?(?:(?:funny|meme) )?(?:meme|gif)(?: please)?$/.test(query)){
       say('From the adventure group chat…','desk',null,[],nextMeme());return 'contact';
     }
