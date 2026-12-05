@@ -167,8 +167,8 @@ def evaluate(db, data, products, names, owner, approved, enabled):
 
 def model_reply(question, facts, select_one=False):
     """A local OpenAI-compatible listener only. No redirects, proxies or tools."""
-    endpoint=os.getenv("ENCORE_QWEN_ENDPOINT","http://127.0.0.1:18791/v1")
-    model=os.getenv("ENCORE_QWEN_MODEL","encore-qwen35-9b")
+    endpoint=os.getenv("ENCORE_QWEN_ENDPOINT","http://localhost:11434/v1")
+    model=os.getenv("ENCORE_QWEN_MODEL","qwen3.5:9b")
     if not endpoint:
         return None
     conn=None
@@ -195,7 +195,7 @@ def model_reply(question, facts, select_one=False):
             "facts_used":{"type":"array","items":{"type":"string","enum":list(facts) or ["none"]},"maxItems":len(facts)},
             "escalate":{"type":"boolean"},
             "reason":{"type":"string","enum":["Verified vendor facts","Human review required"]}}}
-        payload={"model":model,"temperature":0,"max_tokens":200,"chat_template_kwargs":{"enable_thinking":False},
+        payload={"model":model,"temperature":0,"max_tokens":200,"reasoning_effort":"none",
                  "response_format":{"type":"json_schema","json_schema":{"name":"vendor_reply","strict":True,"schema":schema}},
                  "messages":[{"role":"system","content":instruction},{"role":"user","content":json.dumps(
                      {"customer_text":question,"allowed_intents":INTENTS,"approved_wordings":facts},ensure_ascii=False)}]}

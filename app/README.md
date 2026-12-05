@@ -32,21 +32,19 @@ The local server accepts an OpenAI-compatible chat-completions API on loopback. 
 
 | Setting | Default |
 |---|---|
-| `ENCORE_QWEN_ENDPOINT` | `http://127.0.0.1:18791/v1`. An empty value selects the offline rules. |
-| `ENCORE_QWEN_MODEL` | `encore-qwen35-9b`, the alias advertised by the local runner. |
+| `ENCORE_QWEN_ENDPOINT` | `http://localhost:11434/v1`. An empty value selects the offline rules. |
+| `ENCORE_QWEN_MODEL` | `qwen3.5:9b`. |
 | `ENCORE_QWEN_TIMEOUT` | 25 seconds, configurable from 0.1 to 30. |
-| `ENCORE_QWEN_API_KEY` | Optional bearer credential for a protected local runner. |
+| `ENCORE_QWEN_API_KEY` | Leave unset for Ollama. Optional for a protected local runner. |
 
-This Mac has a Qwen3.5 9B-based GGUF named `Qwen3.5-9B-DeepSeek-V4-Flash-Q4_K_M.gguf` in LU’s model directory. The tested runner command uses the existing weights:
+With Ollama running, install the model once and confirm its ID locally.
 
 ```sh
-"/Applications/LU.app/Contents/MacOS/lu-llama-server" \
-  -m "$HOME/Library/Application Support/Locally Uncensored/models/Qwen3.5-9B-DeepSeek-V4-Flash-Q4_K_M.gguf" \
-  --host 127.0.0.1 --port 18791 --alias encore-qwen35-9b \
-  --ctx-size 2048 --parallel 1 --chat-template chatml --reasoning-budget 0 --reasoning off
+ollama pull qwen3.5:9b
+ollama list
 ```
 
-Start `python3 server.py` from `app/` in another terminal. A different local runner can be used by setting the endpoint and its exact model ID. Encore requests JSON Schema output. A runner error, unsupported response format, timeout or invalid claim falls back to server rules or an owned human follow-up.
+Start `python3 server.py` from `app/`. Vendor replies use JSON Schema, disable thinking, and have a 200-token output limit. Each request contains one question and the facts for that turn. To set a 2,048-token context when starting the Ollama service, run `OLLAMA_CONTEXT_LENGTH=2048 ollama serve`. Check the active context with `ollama ps`. A runner error, timeout or invalid answer falls back to server rules or a human follow-up.
 
 The existing `vendor-answer` response now includes `decision` with `intent`, `answer`, `facts_used`, `escalate` and `reason`, plus a separate `source` field (`model` or `rules`). Only relevant vendor facts and the current question enter the prompt. The server accepts complete approved statements, re-reads inventory after inference, and owns all mutations. Medical, weather, refund, dispute, exception and transfer requests go to staff. Group size, stated weight and saved preferences are keyed by traveller and vendor. A traveller may explicitly re-ask a previous question at another vendor. The new vendor receives only the selected text.
 

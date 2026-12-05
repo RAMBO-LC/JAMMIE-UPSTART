@@ -178,6 +178,9 @@ class Demo(unittest.TestCase):
             self.assertEqual(self.ask("price")["answer"],answer)
             path,data=seen[-1]
             self.assertEqual((path,data["model"]),("/v1/chat/completions","fixture-model"))
+            self.assertEqual(data["reasoning_effort"],"none")
+            self.assertEqual(data["max_tokens"],200)
+            self.assertEqual([msg["role"] for msg in data["messages"]],["system","user"])
             packet=json.loads(data["messages"][1]["content"])
             self.assertEqual(list(packet["approved_wordings"]),["price"])
             self.assertNotIn("River Rocks",str(packet))
