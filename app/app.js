@@ -34,7 +34,7 @@ async function fetchState(desk=route()==='operator'){
   const state=await response.json();
   if(state.visitor && state.visitor!==visitor) {
     visitor=state.visitor;
-    history=[];threads={};activeVendor='';previousVendor='';copyOffer=null;selectedExperience='';drafts={};pending=null;
+    history=[];threads={};activeVendor='';selectedExperience='';drafts={};pending=null;
     store('visitor',visitor);store('chat',history);store('drafts',drafts);store('pending',null);
     store('notification-cursor',0);
   }
@@ -176,30 +176,22 @@ async function loadPage(remember=true){
   }catch(e){if(seq===generation)$('#main').innerHTML='<div class="wrap page"><h1>Booking desk unavailable</h1><p>Start the local demo server and reload this page.</p><button class="secondary" data-do="refresh">Try again</button></div>';}
 }
 let activeVendor='', waitingQuestion='', selectedExperience='';
-let threads=saved('threads-'+visitor,{}), previousVendor='', copyOffer=null;
+let threads=saved('threads-'+visitor,{});
 let chatVisitor='';
 function persistThread(){
   threads[activeVendor]={messages:history,experience:selectedExperience,channel:$('#reply-route').value};
   store('threads-'+visitor,threads);
 }
 function enterThread(id,experienceId){
-  const source=activeVendor || previousVendor || saved('last-vendor-'+visitor,'');
-  if(activeVendor) previousVendor=activeVendor;
   activeVendor=id;
-  if(id) store('last-vendor-'+visitor,id);
   store('last-thread-'+visitor,id);
   const thread=threads[id];
   history=thread?.messages || [];
   selectedExperience=experienceId || thread?.experience || '';
-  waitingQuestion='';pending=null;copyOffer=null;
-  $('#chat-vendor').value=id;
+  waitingQuestion='';pending=null;
+  $('#saved-questions').open=false;
   updateChatIdentity();
   if(thread?.channel && [...$('#reply-route').options].some(o=>o.value===thread.channel)) $('#reply-route').value=thread.channel;
-  if(id && source && source!==id){
-    const vendorNames=Object.values(db.vendors).map(name=>name.toLowerCase());
-    const last=threads[source]?.messages.slice().reverse().find(m=>m.who==='me' && !vendorNames.includes(m.text.toLowerCase()));
-    if(last) copyOffer={source,text:last.text};
-  }
   if(!history.length) say(id?db.profiles[id].greeting:'Welcome to Encore Guide. What experience would you like to explore?');
   else persistThread();
   drawChat();
@@ -220,7 +212,7 @@ function updateChatIdentity() {
   selector.value=routes.some(r=>r.channel===previous)?previous:'My trips';
   $('#reply-route-label').hidden=!routes.length;
   $('#chat .chat-head strong').textContent = activeVendor ? botLabel() : 'Encore Guide';
-  $('#chat .chat-head small').textContent = activeVendor ? db.vendors[activeVendor]+' · Fictional booking demo' : 'Fictional booking demo';
+  $('#chat .chat-head small').textContent = activeVendor ? db.vendors[activeVendor]+' · '+(chatProduct()?.name || 'Fictional booking demo') : 'Fictional booking demo';
 }
 let messageWrites=Promise.resolve();
 function say(text,who='desk',link=null,offers=[]){
@@ -236,22 +228,35 @@ function drawChat(){
   for(const id of ['',...Object.keys(threads).filter(Boolean)]){
     const tab=document.createElement('button');
     tab.type='button';tab.textContent=id?db.profiles[id]?.name:'Encore Guide';
+    if (!id && activeVendor) tab.textContent='Back to options';
     tab.setAttribute('aria-pressed',String(id===activeVendor));
-    tab.onclick=()=>{if(!sendingChat)switchVendor(id);};
+    tab.onclick=()=>{
+      if(sendingChat || id===activeVendor)return;
+      const category=chatProduct()?.category;
+      switchVendor(id);
+      if(!id && category){
+        const options=db.products.filter(p=>p.category===category).sort((a,b)=>a.price-b.price);
+        const last=history[history.length-1];
+        if(!options.every(p=>last?.offers?.includes(p.id))) say('Choose an experience to continue.','desk',null,options.map(p=>p.id));
+      }
+      $('#message').focus();
+    };
     tabs.append(tab);
   }
-  showCopyOffer();
+  drawSavedQuestions();
   const log=$('#messages');
   log.innerHTML=history.map(m=>'<div class="bubble '+(m.who==='me'?'me':'')+'">'+(m.who==='me'?'':'<small>'+escape(m.sender||'Booking desk')+'</small><br>')+escape(m.text)+(m.link&&/^#(trips|explore|experience)(\?|$)/.test(m.link.href)?'<a class="chat-link" href="'+escape(m.link.href)+'">'+escape(m.link.label)+' →</a>':'')+'</div>').join('');
   history.forEach((message,index)=>{
     for(const id of message.offers || []){
       const item=product(id);if(!item)continue;
-      const button=document.createElement('button');
-      const profile=db.profiles[item.vendor];
-      button.className='vendor-card '+profile.theme;button.dataset.do='vendor-offer';button.dataset.id=id;
-      const avatar={paddle:'🛶',peak:'🏔️',compass:'🧭'}[profile.avatar] || '🧭';
-      button.innerHTML='<span class="vendor-avatar" aria-hidden="true">'+avatar+'</span><span><small>'+escape(db.vendors[item.vendor])+'</small><strong>'+escape(profile.name)+'</strong><span>'+escape(item.name)+' · '+escape(item.city)+'</span></span><b aria-hidden="true">→</b>';
-      log.children[index].append(button);
+      const card=document.createElement('div');
+      card.className='vendor-card '+db.profiles[item.vendor].theme;
+      card.innerHTML='<a class="chat-link" href="'+escape(detailUrl(id))+'">'+escape(item.name)+'</a>'+
+        '<span>'+escape(db.vendors[item.vendor])+' · '+escape(item.city)+' · '+money(item.price)+' / guest</span>';
+      const talk=document.createElement('button');
+      talk.type='button';talk.dataset.do='vendor-offer';talk.dataset.id=id;talk.textContent='Talk to their bot';
+      talk.setAttribute('aria-label','Talk to their bot at '+db.vendors[item.vendor]+' about '+item.name);
+      card.append(talk);log.children[index].append(card);
     }
   });
   for(const t of db.tickets.filter(t=>t.visitor===visitor && t.reply && activeVendor && (product(t.product)?.vendor===activeVendor || (!t.product && t.context.startsWith(db.vendors[activeVendor]+' · '))))){
@@ -280,19 +285,13 @@ async function openChat(pageState){
       if(row.product)thread.experience=row.product;
     }
   }
-  if(!previousVendor && !saved('last-vendor-'+visitor,'')){
-    const last=records.messages.slice().reverse().find(row=>row.vendor && JSON.parse(row.content).who==='me');
-    if(last) previousVendor=last.vendor;
-  }
   const listing=route()==='experience'?product(params().get('id')):null;
-  $('#chat-vendor').replaceChildren(new Option('Encore Guide',''),...Object.entries(db.vendors).map(([id,name])=>new Option(name,id)));
   const last=saved('last-thread-'+visitor,'');
   const target=listing?.vendor ?? (chatVisitor===visitor?activeVendor:(inline && db.vendors[last]?last:''));
   if(chatVisitor!==visitor || (!sendingChat && (target!==activeVendor || (listing && listing.id!==selectedExperience)))){
     enterThread(target,listing?.id);
     chatVisitor=visitor;
   }else{
-    $('#chat-vendor').value=activeVendor;
     updateChatIdentity();drawChat();
   }
   if(inline){
@@ -300,7 +299,6 @@ async function openChat(pageState){
   }else{
     dialog.removeAttribute('role');dialog.showModal();$('#message').focus();
   }
-  showCopyOffer();
   $('#messages').scrollTop=$('#messages').scrollHeight;
 }
 function isSeatEnquiry(query) {
@@ -360,7 +358,7 @@ async function answerSeatEnquiry(query,p) {
 }
 async function chatAnswer(raw){
   const text=raw.trim();if(!text)return 'contact';
-  copyOffer=null;say(text,'me');db=await fetchState();updateChatIdentity();let p=chatProduct();
+  say(text,'me');db=await fetchState();updateChatIdentity();let p=chatProduct();
   const choice=Object.entries(db.vendors).find(([,name])=>name.toLowerCase()===text.toLowerCase());
   if(choice){await switchVendor(choice[0]);return 'contact';}
   const query=text.toLowerCase().replace(/[.!?]+$/,'').trim();
@@ -389,7 +387,7 @@ async function chatAnswer(raw){
     const locations=[...new Set(db.products.map(item=>item.city))].filter(city=>query.includes(city.toLowerCase()));
     const listings=db.products.filter(item=>result.categories.includes(item.category) && (!locations.length || locations.includes(item.city)));
     if(result.categories.length){
-      say(listings.length?'Choose a vendor assistant for your experience.':'There are no matching listings for this destination.','desk',null,listings.map(item=>item.id));
+      say(listings.length?'Here are your options, sorted by price per guest.':'There are no matching listings for this destination.','desk',null,listings.sort((a,b)=>a.price-b.price).map(item=>item.id));
       return 'answered';
     }
   }
@@ -435,27 +433,29 @@ async function switchVendor(id, experienceId=''){
   const question=waitingQuestion;
   persistThread();
   enterThread(id,experienceId);
-  if(question && id){copyOffer=null;if(sendingChat){say(question,'me');await askVendor(question,chatProduct());}else await sendChat(question);}
+  if(question && id){if(sendingChat){say(question,'me');await askVendor(question,chatProduct());}else await sendChat(question);}
 
 }
-$('#accept-copy').onclick=()=>{if(copyOffer && !sendingChat){const question=copyOffer.text;copyOffer=null;drawChat();sendChat(question);}};
-function showCopyOffer(){
-  const dialog=$('#copy-query');
-  if(!copyOffer || !$('#chat').open){
-    if(dialog.open) dialog.close();
-    return;
+function drawSavedQuestions(){
+  const panel=$('#saved-questions'), list=panel.querySelector('div');
+  list.replaceChildren();
+  if(activeVendor){
+    const ignored=new Set([...Object.values(db.vendors),'send to operator','keep exploring','hi','hey','hello','yes','no'].map(s=>s.toLowerCase()));
+    for(const [vendor,thread] of Object.entries(threads)){
+      if(vendor===activeVendor || !db.vendors[vendor])continue;
+      const questions=[...new Set(thread.messages.filter(m=>m.who==='me' && !ignored.has(m.text.trim().toLowerCase())).map(m=>m.text).reverse())];
+      if(!questions.length)continue;
+      const source=document.createElement('strong');source.textContent=db.vendors[vendor];list.append(source);
+      for(const text of questions){
+        const ask=document.createElement('button');ask.type='button';ask.textContent=text;
+        ask.onclick=()=>{if(!sendingChat){panel.open=false;sendChat(text);}};
+        list.append(ask);
+      }
+    }
   }
-  $('#copy-title').textContent='Ask '+db.vendors[activeVendor]+' too?';
-  $('#copy-preview').textContent='Share this question from your conversation with '+db.vendors[copyOffer.source]+'.';
-  $('#copy-question').textContent=copyOffer.text;
-  if(!dialog.open) dialog.showModal();
+  panel.hidden=!list.childElementCount;
 }
-function dismissCopy(){copyOffer=null;showCopyOffer();$('#message').focus();}
-$('#decline-copy').onclick=dismissCopy;
-$('#copy-query').oncancel=e=>{e.preventDefault();dismissCopy();};
-$('#chat').addEventListener('close',()=>{if(!$('#chat').open){copyOffer=null;showCopyOffer();}});
 $('#reply-route').onchange=persistThread;
-$('#chat-vendor').onchange=()=>switchVendor($('#chat-vendor').value).catch(e=>notice(e.message));
 $('.skip').onclick=e=>{e.preventDefault();$('#main').focus();};
 $('#search').addEventListener('submit',event=>{event.preventDefault();location.hash=browseUrl('q',$('#query').value.trim());});
 window.addEventListener('hashchange',()=>{if($('#chat').open)$('#chat').close();window.scrollTo(0,0);loadPage();});
@@ -474,7 +474,7 @@ document.addEventListener('input',e=>{if(e.target.closest('#booking') && e.targe
 let sendingChat=false;
 async function sendChat(message){
   if(sendingChat)return;
-  sendingChat=true;$('#chat-vendor').disabled=true;$('#chat-form button').disabled=true;
+  sendingChat=true;$('#chat-form button').disabled=true;
   const vendor = activeVendor, productId = chatProduct()?.id || '';
   try{
     const outcome = await chatAnswer(message);
@@ -492,14 +492,14 @@ async function sendChat(message){
       catch { notice('Chat activity could not be saved to the dashboard.'); }
     }
   }catch{say('The desk could not complete that request. Check your connection and try again.');}
-  finally{sendingChat=false;$('#chat-vendor').disabled=false;$('#chat-form button').disabled=false;$('#message').focus();}
+  finally{sendingChat=false;$('#chat-form button').disabled=false;$('#message').focus();}
 }
 document.addEventListener('click',async e=>{
   if(e.target.closest('a.chat-link'))$('#chat').close();
   const b=e.target.closest('[data-do]');if(!b)return;
   try{
     switch(b.dataset.do){
-      case 'vendor-offer':if(!sendingChat){waitingQuestion='';await switchVendor(product(b.dataset.id).vendor,b.dataset.id);}break;
+      case 'vendor-offer':if(!sendingChat){waitingQuestion='';await switchVendor(product(b.dataset.id).vendor,b.dataset.id);$('#message').focus();}break;
       case 'chat':await openChat();break;
       case 'close-chat':$('#chat').close();break;
       case 'prompt':await sendChat(b.dataset.text);break;
