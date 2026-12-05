@@ -197,7 +197,7 @@ function enterThread(id,experienceId){
   $('#saved-questions').open=false;
   updateChatIdentity();
   if(thread?.channel && [...$('#reply-route').options].some(o=>o.value===thread.channel)) $('#reply-route').value=thread.channel;
-  if(!history.length) say(id?db.profiles[id].greeting:'Welcome to Encore Guide. What experience would you like to explore?');
+  if(!history.length) say(id?db.profiles[id].greeting:'Hey 👋 Which adventure are we taking out of the group chat and into real life?');
   else persistThread();
   drawChat();
 }
@@ -257,11 +257,11 @@ function filmRequest(query){
   if(['bollywood','filmi','filmy'].includes(tag)) return '';
   return filmReactions.some(clip=>clip.tags.includes(tag)) ? tag : null;
 }
-function drawFilmReaction(bubble,clip){
+function drawFilmReaction(bubble,clip,includeCaption=true){
   const caption=document.createElement('span');
   caption.className='meme-reaction';
   caption.textContent=clip.caption;
-  bubble.append(caption);
+  if(includeCaption) bubble.append(caption);
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
     const img=document.createElement('img');
     img.className='meme-reaction';
@@ -277,9 +277,10 @@ function drawFilmReaction(bubble,clip){
   source.textContent=clip.film+' · '+clip.credit+' on GIPHY';
   bubble.append(source);
 }
-function say(text,who='desk',link=null,offers=[],meme=null,via=''){
+function say(text,who='desk',link=null,offers=[],meme=null,via='',pairedReaction=false){
   const message={id:randomId(),text,who,link,offers,sender:via ? botLabel()+' · '+via : botLabel()};
   if(Number.isInteger(meme)) message.meme=meme;
+  if(pairedReaction) message.pairedReaction=true;
   history.push(message);persistThread();drawChat();
   const payload={action:'thread-message',vendor:activeVendor,product:chatProduct()?.id || '',message};
   const guest=visitor;
@@ -311,7 +312,7 @@ function drawChat(){
   log.innerHTML=history.map(m=>'<div class="bubble '+(m.who==='me'?'me':'')+'">'+(m.who==='me'?'':'<small>'+escape(m.sender||'Booking desk')+'</small><br>')+escape(m.text)+(m.link&&/^#(trips|explore|experience)(\?|$)/.test(m.link.href)?'<a class="chat-link" href="'+escape(m.link.href)+'">'+escape(m.link.label)+' →</a>':'')+'</div>').join('');
   history.forEach((message,index)=>{
     const clip=Number.isInteger(message.meme) && filmReactions[message.meme-memeCaptions.length];
-    if(message.who==='desk' && clip) drawFilmReaction(log.children[index],clip);
+    if(message.who==='desk' && clip) drawFilmReaction(log.children[index],clip,!message.pairedReaction);
     else if(message.who==='desk' && Number.isInteger(message.meme) && memeCaptions[message.meme]){
       const caption = memeCaptions[message.meme];
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -405,14 +406,14 @@ async function chatAnswer(raw){
     const own=db.tickets.filter(t=>t.visitor===visitor && (!activeVendor || (t.product ? product(t.product)?.vendor===activeVendor : t.context.startsWith(db.vendors[activeVendor]+' · '))));
     say(own.length?own.slice(0,3).map(t=>t.question+'\n'+(t.reply?'Operator: '+t.reply:'Awaiting an operator reply')).join('\n\n'):'You have no enquiries with the operator.','desk',{href:'#trips',label:'View enquiries'});return 'answered';
   }
+  const tag=filmRequest(query);
+  if(tag!==null){
+    say('Picture shuru 🍿','desk',null,[],nextMeme(tag));return 'contact';
+  }
+  if(/^(?:(?:please )?(?:send|show|generate|make)(?: me)? (?:a |an )?)?(?:(?:funny|meme) )?(?:meme|gif)(?: please)?$/.test(query)){
+    say('From the adventure group chat 🎬','desk',null,[],nextMeme());return 'contact';
+  }
   if(activeVendor){
-    const tag=filmRequest(query);
-    if(tag!==null){
-      say('Picture shuru…','desk',null,[],nextMeme(tag));return 'contact';
-    }
-    if(/^(?:(?:please )?(?:send|show|generate|make)(?: me)? (?:a |an )?)?(?:(?:funny|meme) )?(?:meme|gif)(?: please)?$/.test(query)){
-      say('From the adventure group chat…','desk',null,[],nextMeme());return 'contact';
-    }
     if(/^(hi|hey|hello)$/.test(query)){say(db.profiles[activeVendor].greeting);return 'contact';}
     const preference=text.match(/^(?:i prefer |remember that |remember my preference )(.+)$/i);
     if(preference || query==='my preference'){
@@ -437,7 +438,7 @@ async function chatAnswer(raw){
     const listings=db.products.filter(item=>result.categories.includes(item.category) && (!locations.length || locations.includes(item.city)));
     if(result.categories.length){
       waitingQuestion='';
-      say(listings.length?'Here are your options, sorted by price per guest.':'There are no matching listings for this destination.','desk',null,listings.sort((a,b)=>a.price-b.price).map(item=>item.id),null,result.source==='model'?result.model:'Catalogue search');
+      say(listings.length?'🧭 '+listings.length+(listings.length===1?' option':' options')+', lowest price per guest first. Your group chat can argue about the date.':'There are no matching listings for this destination.','desk',null,listings.sort((a,b)=>a.price-b.price).map(item=>item.id),null,result.source==='model'?result.model:'Catalogue search');
       return 'answered';
     }
   }
@@ -448,6 +449,42 @@ async function chatAnswer(raw){
     say('Choose an experience first so I can check the right inventory.','desk',{href:'#explore',label:'Choose an experience'});return 'pending';
   }
   waitingQuestion=text;say('Which business should answer this? Choose its assistant below.');return 'contact';
+}
+// Editorial lines follow a verified answer. Each tag picks a reaction from the existing film library.
+const catalogueTone = {
+  price: [
+    ['🧮','The friend with the spreadsheet has entered the chat.','akshay'],
+    ['🧾','One for the group chat’s unofficial finance minister.','baburao']
+  ],
+  food: [
+    ['🍴','Asking about food first? Finally, someone with priorities.','geet'],
+    ['🥪','The snack committee appreciates your research.','circuit']
+  ],
+  meeting: [
+    ['📍','Forward this to the friend who always texts “location bhej” from the wrong gate.','circuit'],
+    ['🗺️','A small victory for everyone except the friend who insists on shortcuts.','hera pheri']
+  ],
+  duration: [
+    ['⏱️','For the friend whose “five minutes” deserves its own time zone.','baburao'],
+    ['⌚','Calendar invite people, this is your moment.','akshay']
+  ]
+};
+function presentVendorAnswer(result){
+  const via=result.source==='model'?result.model:'Vendor rules';
+  const ids=result.decision?.facts_used || [];
+  const lines=ids.length===1 && Object.hasOwn(catalogueTone,ids[0]) && catalogueTone[ids[0]];
+  if(result.decision?.intent!=='catalogue' || !lines){
+    say(result.answer,'desk',null,[],null,via);return;
+  }
+  const previous = history.filter(m=>m.who==='desk');
+  const lastLine = previous.slice().reverse().find(m=>lines.some(line=>m.text.endsWith(line[1])));
+  const index = lastLine ? (lines.findIndex(line=>lastLine.text.endsWith(line[1]))+1)%lines.length : 0;
+  const [emoji,joke,tag] = lines[index];
+  const recent = previous.slice(-3);
+  const useMeme = !recent.some(m=>Number.isInteger(m.meme));
+  const justJoked = previous.at(-1)?.pairedReaction || lines.some(line=>previous.at(-1)?.text.endsWith(line[1]));
+  const text = emoji+' '+result.answer+(justJoked && !useMeme ? '' : '\n\n'+joke);
+  say(text,'desk',null,[],useMeme?nextMeme(tag):null,via,useMeme);
 }
 async function askVendor(question,p,operatorReview=false){
   const selection=p?draft(p):null;
@@ -463,13 +500,7 @@ async function askVendor(question,p,operatorReview=false){
     store('drafts',drafts);
     if(route()==='experience')render();
   }
-  if(result.answer){
-    const routine = result.decision?.intent==='catalogue' && result.decision.facts_used.every(
-      key=>['price','food','description','duration','meeting'].includes(key) || key.startsWith('listing:'));
-    const recent = history.filter(message=>message.who==='desk').slice(-3);
-    const meme = routine && !recent.some(message=>Number.isInteger(message.meme)) ? nextMeme() : null;
-    say(result.answer,'desk',null,[],meme,result.source==='model'?result.model:'Vendor rules');
-  }
+  if(result.answer) presentVendorAnswer(result);
   else {say(result.reply,'desk',{href:'#trips',label:'Track enquiry'});db=await fetchState();if(route()==='experience')render();}
 }
 async function switchVendor(id, experienceId=''){
