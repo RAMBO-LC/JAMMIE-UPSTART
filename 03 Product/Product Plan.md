@@ -1,7 +1,7 @@
 # Product Plan
 
 ## Demo operator
-**Concept — fictional rafting operator in Rishikesh.** No real business, contact details, bookings, or payments.
+**Concept.** The intended buyer is an experience-business owner. The main operator walkthrough uses a fictional rafting business in Rishikesh. A second fictional business makes vendor discovery and switching conversations demonstrable.
 
 ## Product wedge
 See [[Differentiation]] for the proposed **Saturday Promise Ledger**: evidence, freshness, status, and owner attached to each customer-facing claim. This is a hypothesis to validate.
@@ -28,6 +28,84 @@ See [[Differentiation]] for the proposed **Saturday Promise Ledger**: evidence, 
 
 ## Build status
 
-The [local demo and setup guide](../app/README.md) connects the customer storefront and operator desk through shared SQLite inventory. Travellers can filter eight fictional experiences, check dates and rules, confirm a demo booking and view the itemised bill. Unanswered questions retain their trip context and owner. Operators can reply, clear a booking check, correct customer memory or cancel a departure. The chat currently uses deterministic intents. Operator interviews and scenario testing remain pending.
+The [local demo and setup guide](../app/README.md) connects the customer storefront and operator desk through shared SQLite inventory. Travellers can filter 15 fictional experiences across five destinations, check dates and rules, confirm a demo booking and view the itemised bill. Unanswered questions retain their trip context and owner. Operators can reply, clear a booking check, correct customer memory or cancel a departure. Rules and inventory are deterministic. OpenClaw is optional for discovery. Two operator interviews and a full team rehearsal remain pending.
 
 The local concept now includes two fictional vendor assistants. The marketplace routes a question to the selected business. Its operator manages reusable answers, alternative phrasings and experience-specific exceptions in the business answer desk. Customer questions that reach a vendor library are grouped by wording and experience.
+
+### Customer discovery and chat · 5 December 2026
+
+**Implemented locally.** The six additions are Landour Forest Trek, Amer Courtyard Heritage Walk, Nakki Lake Birdwatching Walk, Tehri Lake Photography Walk, Nahargarh Ridge Cycle Ride and Shivpuri Rafting Run. Each has an assigned vendor, price, age rule, meeting point and scheduled demo seats. The two rafting listings demonstrate how one activity query can lead to different vendor assistants.
+
+The **Encore Guide** navigation tab opens a full-page conversation workspace. A traveller can start with “Find a trek”, select Landour Forest Trek and ask for departures. **Full chat** expands a conversation from an experience page. Both views share the active vendor, selected experience, history and operator replies. The floating chat remains available while browsing.
+
+**Walkthrough recorded 5 December 2026.** In Chrome with an isolated guest database, the directory showed 15 cards. Opening Landour Forest Trek, checking seats in the floating chat, and selecting **Full chat** retained the vendor and its departure answer. “Find a trek” returned the Landour vendor card. Reloading retained the vendor and its meeting-point answer. The Guide tab and message composer were accessible at desktop width and at 375 pixels, with no horizontal page overflow. Hosted account and live channel acceptance remain separate.
+
+“Find rafting” returned separate OkGhumo and Ridgeline cards. The Shivpuri booking form blocked a 14-year-old under its minimum age of 16 and confirmed an eligible fictional booking. Opening the protected Guide while signed out preserved `/#guide` as the return destination on the Firebase signup screen.
+
+### Build queue and release dependencies
+
+| State | Work item | Completion signal |
+|---|---|---|
+| Next · demo | Rehearse a customer changing the group size or departure before a vendor follow-up. | Capture the inventory recheck, original question, operator reply and customer-visible outcome in one run. |
+| Next · evidence | Collect two anonymized operator accounts and record current handling time, missed replies and willingness to pay where disclosed. | Link notes and consent boundaries in the interview tracker. Tie pricing and launch assumptions to what operators actually said. |
+| Proposed · after interviews | Add a visible source and check time to specific seat or policy answers, then mark an earlier check stale after a relevant change. | An operator can identify which promise needs a fresh check and who owns it during a demo. Full ledger scope depends on research. |
+| On hold · live providers | Hosted Firebase acceptance and live WhatsApp delivery. | Verify a hosted login and invitation, then obtain provider confirmation of an opted-in template delivery for a resolved enquiry. |
+| Deferred · product | A dedicated language/personalization editor, live Telegram delivery and automatic changes to confirmed bookings. | Revisit after operator feedback. Existing vendor card styling, local Telegram previews and human-reviewed amendments remain usable. |
+
+## Operator dashboard scope
+
+The sidebar has two modules. **AI desk** is the operator’s personalized assistant, with name and greeting, an approved answer library, an unanswered queue, question history, and customer follow-ups. **Seat management** shows booked and vacant seats by date for Ganga Whitewater Rafting, the operator’s sole experience in this dashboard. The storefront retains its larger demo catalogue. It supports capacity edits and departure cancellation.
+
+Use a shared departure record for both the dashboard and chat. Clarify uncertain timing before quoting availability. An extra-seat request on an existing booking checks live capacity and can go to the operator for review. A library gap can be filled by publishing an answer, while a pending traveller still needs their own reply.
+
+The [operator dashboard handoff](../app/README.md#operator-dashboard-handoff) identifies the files, request actions, and demo walkthrough. The local chat uses deterministic intent and phrase matching. Firebase mode supports verified accounts and vendor-scoped access. Hosted Firebase acceptance, a production model choice and automatic booking amendments remain open.
+
+## AI Desk answer policy
+
+AI Desk is the primary product. The operator preloads routine and unusual questions, approved replies, and alternate wording. The marketplace identifies the experience and routes to its operator’s assistant. The assistant uses the operator’s approved answer when it covers the question, including when a traveller phrases it differently.
+
+| Source | What the assistant may answer | Rafting example |
+|---|---|---|
+| General knowledge | Stable definitions and general explanations that do not claim anything about this operator, its departures, or a traveller’s suitability | “What is a dry bag?” |
+| Approved operator content | Business-specific inclusions, meeting instructions, policies, and clearly documented rules with the right scope | “Is lunch included in my rafting trip?” |
+| Booking or inventory service | Current seats, departure status, and booking details. A confirmation requires an explicit successful booking action. | “Are there two more seats on my 9 am departure?” |
+| Operator decision | Missing or conflicting information, safety exceptions, medical suitability, disputes, special arrangements, and booking amendments | “Can you make an exception for my child?” |
+
+For mixed questions, answer the supported part and identify what still needs checking. Ask a focused clarification when the experience, departure, group size, or booking is ambiguous. When an operator decision is needed, offer a tracked follow-up. Show the operator the question and its context, and give the traveller a place to check for the reply.
+
+Track two kinds of work in AI Desk:
+
+- **Unanswered** tracks recurring questions without a matching approved response. Record the wording, experience, frequency, and why it could not be answered. Publishing an applicable answer closes the gap for future conversations.
+- **Follow-ups** tracks individual customer requests with an owner and status. A private reply resolves that traveller’s question. The operator can separately approve a reusable answer.
+
+Future LLM implementation should interpret intent and paraphrases, retrieve relevant operator-approved content, and phrase grounded responses. Availability, eligibility, and booking outcomes remain controlled by explicit data and rules. General answers should leave the unanswered queue free for operator-specific gaps. The current demo uses local deterministic intent handling and phrase matching.
+
+### Operator tab workflows implemented in the local demo
+
+For the rafting workspace, AIDEX now stores individual answer-library exchanges, lets operators review open and resolved follow-ups, and exports filtered query reports. Published age and meeting-point changes feed back into the customer experience. The channel control switches between approved library replies and automatic operator follow-up. Each submitted follow-up inherits the configured queue owner. Open alerts are visible inside the dashboard. Older enquiries retain their aggregate counts.
+
+The operator overview measures distinct chatbot visitors, total enquiries, and enquiries answered automatically. Each repeated enquiry counts toward volume. Automation counts the reply outcome when asked, so publishing an answer later does not retroactively resolve a missed enquiry. A direct reply is a proxy for resolution, without a customer satisfaction signal.
+
+Dashboard combines business-wide chatbot totals with the callback queue. Report preserves each recorded question and reply, including inventory checks, and links a requested callback to the originating enquiry. A new approved answer changes future responses. Only an actual operator reply and clearance of any outstanding hold resolves the linked customer case. Earlier aggregate records have limited detail.
+
+### Operator review and reply delivery
+
+Report groups questions and replies by synthetic traveller. Operators can distinguish a booking clarification, an unanswered reusable question and a case requiring individual judgement. Publishing an FAQ only changes future replies. The original enquiry stays open until answered and any hold is cleared.
+
+Question workshop combines actual gaps with experience-based draft prompts. Suggestions use local rules and require an operator-authored answer. Channels supports opted-in WhatsApp and Telegram delivery simulations, with a durable local outbox and customer-side notification preview. Live messaging requires provider connections and recipient verification.
+
+Operators can pause library replies, workshop prompts, individual answer publication, each simulated reply channel, and departure sales. A paused departure keeps existing bookings and blocks new confirmations. Required eligibility checks and outstanding booking holds stay enforced. Protected gateway mode binds operator actions to an assigned vendor and traveller data to the gateway session. Live identity and messaging services require deployment configuration.
+
+Operators can add a custom business rule under **Business rules**, or a custom question and approved reply under **Query management**. Each entry supports alternative question wordings, experience scope, and a publish switch. Published rules supply policy text for matching enquiries. Eligibility and seat checks still use the structured rules and inventory.
+
+Encore is the customer-facing marketplace assistant. An activity enquiry lists matching experiences with their vendor and personalized assistant name. Selecting a listing carries its experience into the vendor chat for policy and seat questions.
+Vendor cards now display the operator’s saved theme, avatar and bot name. The local OpenClaw discovery agent classifies the activity, while the storefront supplies listings and checks the selected departure inventory.
+
+
+### Account, vendor conversation and resolution handoff
+
+The account-enabled storefront links an email/password identity and verified mobile number through Firebase Authentication. The server keys traveller records to the verified UID. Vendors use a separate signup path, verify both contacts and redeem an email-bound invitation for one business. Existing operator claims also scope dashboard access. The login phone number is eligible for a WhatsApp update only when the traveller selects that channel for the enquiry.
+
+The orange Encore storefront leads with experience discovery, activity filters and destinations. Its wordmark uses Climate Crisis at YEAR 1979. Encore Guide opens a saved conversation for each selected vendor. Moving to a new vendor offers the traveller a preview of their last question and a choice to copy it. The receiving vendor checks its own slots and rules. Unanswered questions are owned by the operator and carry a same-day follow-up deadline in India. A resolution appears automatically in the traveller’s open vendor conversation and My trips, and marks the question as solved by the operator in Report. For opted-in WhatsApp resolutions, the worker sends the business, trip context, question and answer via a configured approved template. Signed status events update the Channels view.
+
+**Validation status.** Local browser checks exercised linked email and phone verification, returning login, customer/operator isolation, saved vendor tabs, copying a question and an operator resolution. A simulated provider exercised the WhatsApp worker, duplicate prevention and webhook status reporting. Live acceptance requires a configured Firebase project, authorized domain, WhatsApp Business sender and approved template. Operator response times still require operational validation. See [setup and demo instructions](../app/README.md#firebase-signup).

@@ -1,9 +1,11 @@
-# UpStart Hackathon — JAMMIE Life OS
+# Encore project dashboard
 
-> Status: **Active** · Company/challenge: **Bucketlistt / OkGhumo** · PPT: **Pending**
+**Updated 5 December 2026.** The Encore storefront and operator desk are available locally. The bet card submission and final PPT instructions are pending.
 
 ## Start here
-- [Customer storefront, operator desk and demo walkthrough](../app/README.md)
+- [Encore storefront, operator desk and demo walkthrough](../app/README.md)
+- [Customer and vendor signup, invitations and WhatsApp setup](../app/README.md#firebase-signup)
+- [Operator dashboard handoff](../app/README.md#operator-dashboard-handoff)
 - [[../01 Project/Team Context|Shared team context]]
 - [[../01 Project/Project Brief|Project brief]]
 - [[../01 Project/Requirements and Decisions|Requirements and decisions]]
@@ -13,13 +15,31 @@
 - [[../03 Product/Differentiation|Product wedge: Saturday Promise Ledger]]
 - [[../04 Submission/Submission Checklist|Submission checklist]]
 
-## Current priorities
-1. Read the challenge and choose the primary user (owner or desk staff).
-2. Talk to at least two people at small businesses that take bookings by phone or WhatsApp.
-3. Validate the proposed Saturday Promise Ledger differentiator with operators.
-4. Agree on the smallest demo slice after reviewing the shared context and research.
-5. Walk through the local demo with the team and prepare the business case and 30–45 second reel.
-6. Add the PPT when available; revise scope and deadlines from it.
+## Working in the local demo
+
+| Area | What the team can show |
+|---|---|
+| Customer discovery | Browse 15 fictional experiences in five destinations. Open Encore Guide from the navigation, select a vendor card, and continue the same conversation from an experience page or the full-page chat. |
+| Operator AI Desk | Save an approved answer, see which customer questions reached a human, and reply to an individual enquiry with its trip context. The reply appears in the customer's conversation and My trips. |
+| Seats and booking | Check a departure against shared inventory, apply its age rule, confirm a fictional booking and view the bill. The operator seat dashboard focuses on one primary experience per workspace. |
+| Accounts and notifications | The local Firebase emulator supports traveller and vendor signup. WhatsApp resolution jobs and delivery tracking have a simulated provider walkthrough. |
+
+[Open the guest storefront](http://127.0.0.1:8787/) · [Open Encore Guide](http://127.0.0.1:8787/#guide) · [Open AI Desk](http://127.0.0.1:8787/business.html)
+
+## Next work
+
+1. **Research team** — complete two booking-operator interviews. Capture a missed enquiry, who owned the promised reply, and when the customer heard back. The tracker currently has two empty entries. [[../02 Research/Interview Tracker|Interview tracker]]
+2. **Product and engineering** — rehearse one continuous scenario from vendor discovery to an operator reply. Include a changed group size, an unavailable departure and an unexpected question. Record which checks pass and where context is lost. [[../03 Product/Product Plan|Demo scenarios and build queue]]
+3. **Business and submission** — draft the first-20-operators acquisition plan, measure model calls per served traveller, and compare costs with the proposed subscription. Prepare the 30–45 second adventure reel. [[../04 Submission/Submission Checklist|Submission checklist]]
+
+## On hold
+
+| Item | What would unblock it |
+|---|---|
+| Live Firebase and WhatsApp acceptance | Configure the hosted Firebase project and authorized domain. Connect a WhatsApp Business sender and approved resolution template, then verify an opted-in delivery and provider receipt. |
+| Live Telegram, additional languages and a dedicated personalization editor | Revisit after the core customer-to-operator flow has been validated. Telegram currently has a local preview. Vendor name, avatar and card theme already identify the assistant. |
+| Full Saturday Promise Ledger | Validate with operators whether exposing the source, age and owner of each promise helps them resolve a real missed enquiry. [[../03 Product/Differentiation|Differentiation hypothesis]] |
+| Final submission | Obtain the PPT, format, deadline and submission channel. Bet card submission is still pending. [[../04 Submission/Submission Context|Submission context]] |
 
 ## Guardrails
 Use fictional operator data, activities, slots, and rules. Never include real phone numbers or payments. Treat concepts as concepts. Record voice only with consent. Keep API keys out of the frontend.
