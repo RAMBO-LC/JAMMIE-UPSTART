@@ -83,6 +83,17 @@ class Demo(unittest.TestCase):
         self.assertEqual(self.ask("double charged","rocks","rocks-raft")["intent"],"payment")
         self.assertTrue(self.ask("refund milega","rocks","rocks-camp")["escalate"])
 
+    def test_flying(self):
+        def ask(text): return self.ask(text,"why-fly","wnf-flight")
+        for q,intent in [("wind is strong will we fly","weather"),("flight pakka?","weather"),("Can I fly with asthma?","medical"),("you promised a flight","promise made")]:
+            with self.subTest(q=q):
+                result=ask(q)
+                self.assertEqual((result["intent"],result["facts_used"],result["escalate"]),(intent,[],True))
+        self.assertIn("₹3,100",ask("price")["answer"])
+        self.assertIn("outside",ask("my weight is 99 kg")["answer"])
+        self.assertIn("within",ask("now 72 kg")["answer"])
+        self.assertNotIn("72 kg",self.ask("weight limit")["answer"])
+
     def test_vendor_scope(self):
         with self.assertRaises(error.HTTPError) as failure: self.ask("price",product="raft")
         self.assertEqual(failure.exception.code,400)
