@@ -92,8 +92,9 @@ function detail(){
   const p=product(params().get('id'));if(!p)return missing();
   const d=draft(p),slots=departures(p.id),day=slots.find(s=>s.id===d.slot)?.day;
   const days=[...new Set(slots.map(s=>s.day))];
+  const weights=p.weight_range?'<label class="field">Guest weights in kg ('+p.weight_range.join('–')+' per guest)<input name="weights" value="'+escape(d.weights||'')+'" placeholder="One weight per guest, separated by commas" required></label>':'';
   return '<section class="wrap page"><a class="crumb" href="'+browseUrl('city',p.city)+'">← '+p.city+' experiences</a><div class="detail-layout"><article>'+photoDetail(p)+'<p class="sub">'+p.city+' · '+p.category+'</p><h1>'+p.name+'</h1><p>'+p.description+'</p><dl class="detail-list"><div><dt>Duration</dt><dd>'+p.duration+'</dd></div><div><dt>Meeting point</dt><dd>'+p.meeting+'</dd></div><div><dt>Guest rule</dt><dd>Ages '+p.age+' and up</dd></div><div><dt>Source</dt><dd>'+escape(db.vendors[p.vendor])+' demo activity rules</dd></div></dl><button class="secondary" data-do="chat">Ask about this experience</button></article>'+
-  '<aside class="panel booking-form"><h2>Choose your departure</h2><p><b>'+money(p.price)+'</b> / guest</p><form id="booking" class="stack"><label class="field">Date<select name="day">'+days.map(dayValue=>'<option value="'+dayValue+'" '+(day===dayValue?'selected':'')+'>'+prettyDay(dayValue)+'</option>').join('')+'</select></label><label class="field">Departure<select name="slot">'+slotOptions(p,day,d.slot)+'</select></label><div class="form-grid"><label class="field">Guests<input type="number" min="1" max="30" name="guests" value="'+escape(d.guests)+'" required></label><label class="field">Youngest age<input type="number" min="1" max="110" name="age" placeholder="Age in years" value="'+escape(d.age)+'" required></label></div><div class="row"><b>Group total</b><strong id="total"></strong></div><div id="rule-note" class="hint" role="status"></div><button class="primary" id="confirm">Confirm demo booking</button><small>Fictional departure. No payment is collected.</small></form></aside></div></section>';
+  '<aside class="panel booking-form"><h2>Choose your departure</h2><p><b>'+money(p.price)+'</b> / guest</p><form id="booking" class="stack"><label class="field">Date<select name="day">'+days.map(dayValue=>'<option value="'+dayValue+'" '+(day===dayValue?'selected':'')+'>'+prettyDay(dayValue)+'</option>').join('')+'</select></label><label class="field">Departure<select name="slot">'+slotOptions(p,day,d.slot)+'</select></label><div class="form-grid"><label class="field">Guests<input type="number" min="1" max="30" name="guests" value="'+escape(d.guests)+'" required></label><label class="field">Youngest age<input type="number" min="1" max="110" name="age" placeholder="Age in years" value="'+escape(d.age)+'" required></label></div>'+weights+'<div class="row"><b>Group total</b><strong id="total"></strong></div><div id="rule-note" class="hint" role="status"></div><button class="primary" id="confirm">Confirm demo booking</button><small>Fictional departure. No payment is collected.</small></form></aside></div></section>';
 }
 function photoDetail(p){
   const c=p.photoCredit;
@@ -103,6 +104,7 @@ function photoDetail(p){
 function checkForm(){
   const f=$('#booking');if(!f)return;
   const p=product(params().get('id')),d=draft(p),s=db.slots.find(s=>s.id===f.elements.namedItem('slot').value);
+  if(f.elements.namedItem('weights'))d.weights=f.elements.namedItem('weights').value;
   Object.assign(d,{slot:f.elements.namedItem('slot').value,guests:f.elements.namedItem('guests').value,age:f.elements.namedItem('age').value});store('drafts',drafts);
   const count=Number(d.guests), age=Number(d.age);
   const held=db.tickets.some(t=>t.visitor===visitor && t.product===p.id && t.hold);
@@ -376,6 +378,13 @@ async function chatAnswer(raw){
     const own=db.tickets.filter(t=>t.visitor===visitor && (!activeVendor || (t.product ? product(t.product)?.vendor===activeVendor : t.context.startsWith(db.vendors[activeVendor]+' · '))));
     say(own.length?own.slice(0,3).map(t=>t.question+'\n'+(t.reply?'Operator: '+t.reply:'Awaiting an operator reply')).join('\n\n'):'You have no enquiries with the operator.','desk',{href:'#trips',label:'View enquiries'});return 'answered';
   }
+  if(activeVendor){
+    if(/^(hi|hey|hello)$/.test(query)){say(db.profiles[activeVendor].greeting);return 'contact';}
+    if(p && /^(book|book this(?: experience)?|book it|reserve|i want to book)$/.test(query)){
+      say('Review the group and departure, then explicitly confirm on the booking form.','desk',{href:detailUrl(p.id),label:'Review booking'});return 'contact';
+    }
+    await askVendor(text,p);return;
+  }
   if(/^(hi|hey|hello)$/.test(query)){say(p?'Welcome back. Your current experience is '+p.name+'.'+(memory().preference?' You told us: '+memory().preference+'.':'')+' Shall we check departures?':'What activity or destination would you like to explore?');return 'contact';}
   if(/^(i prefer |remember that |remember my preference )/.test(query)){
     const preference=text.replace(/^(i prefer |remember that |remember my preference )/i,'').trim();
@@ -424,8 +433,15 @@ async function askVendor(question,p,operatorReview=false){
   const selection=p?draft(p):null;
   const slot=selection && db.slots.find(s=>s.id===selection.slot);
   const trip=p?[p.name,slot && slot.day,slot && slot.time,selection.guests+' guest(s)'].filter(Boolean).join(' · '):'';
-  const response=await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor,action:'vendor-answer',vendor:activeVendor,product:p?.id||'',question,trip,operator_review:operatorReview,channel:$('#reply-route').value})});
+  const response=await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor,action:'vendor-answer',vendor:activeVendor,product:p?.id||'',slot:p?draft(p).slot:'',question,trip,operator_review:operatorReview,channel:$('#reply-route').value})});
   const result=await response.json();if(!response.ok)throw Error(result.error);
+  if(p && result.updates && Object.keys(result.updates).length){
+    const d=draft(p);
+    if(result.updates.guests)d.guests=result.updates.guests;
+    if(result.updates.weight)d.weights=String(result.updates.weight);
+    store('drafts',drafts);
+    if(route()==='experience')render();
+  }
   if(result.answer)say(result.answer);
   else {say(result.reply,'desk',{href:'#trips',label:'Track enquiry'});db=await fetchState();if(route()==='experience')render();}
 }
@@ -518,7 +534,7 @@ document.addEventListener('submit',async e=>{
   const button=f.querySelector('button[type=submit],button');if(button)button.disabled=true;
   try{
     if(f.id==='booking'){
-      await action({action:'book',reference:bookingReference,slot:f.elements.namedItem('slot').value,guests:Number(f.elements.namedItem('guests').value),age:Number(f.elements.namedItem('age').value)});
+      await action({action:'book',confirmed:true,weights:f.elements.namedItem('weights')?.value.split(',').map(Number),reference:bookingReference,slot:f.elements.namedItem('slot').value,guests:Number(f.elements.namedItem('guests').value),age:Number(f.elements.namedItem('age').value)});
       location.hash='trips';notice('Demo booking confirmed. Your bill is ready.');
     }else if(f.matches('.response')){
       await action({action:'reply',id:f.dataset.id,clear:!!f.elements.namedItem('clear')?.checked,reply:f.elements.namedItem('reply').value});await loadPage(false);notice('Reply saved to the traveller’s enquiries.');

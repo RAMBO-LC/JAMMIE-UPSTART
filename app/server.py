@@ -16,6 +16,7 @@ import sys
 import time
 import uuid
 import vendor_desk
+import vendor_assistant
 import operator_access
 
 ROOT = Path(__file__).resolve().parent
@@ -144,9 +145,12 @@ def initialize():
                     db.execute("INSERT OR IGNORE INTO slots(id,product,day,time,capacity) VALUES(?,?,?,?,?)", (sid, p["id"], day, hour, [8, 4][i]))
 
 
-def catalogue(db):
-    rules = {r["product"]: dict(r) for r in db.execute("SELECT * FROM activity_rules")}
-    return {key: dict(p, **{k:v for k,v in rules.get(key,{}).items() if k != "product"}) for key,p in PRODUCT.items()}
+def catalogue(db,vendor=None):
+    products=PRODUCT if vendor is None else {k:p for k,p in PRODUCT.items() if vendor_desk.owner(k)==vendor}
+    if not products: return {}
+    placeholders=",".join("?" for _ in products)
+    rules={r["product"]:dict(r) for r in db.execute(f"SELECT * FROM activity_rules WHERE product IN ({placeholders})",tuple(products))}
+    return {key:dict(p, **{k:v for k,v in rules.get(key,{}).items() if k!="product"}) for key,p in products.items()}
 
 
 def inventory(db):
@@ -189,6 +193,13 @@ def change(db, data, visitor):
         if held:
             raise ValueError("The operator must clear your pending booking check for this experience.")
         p = catalogue(db)[slot["product"]]
+        if p.get("mock") and data.get("confirmed") is not True:
+            raise ValueError("Confirm the mock booking on the review form.")
+        if "weight_range" in p:
+            weights=data.get("weights")
+            low,high=p["weight_range"]
+            if not isinstance(weights,list) or len(weights)!=size or any(type(w) not in (int,float) or not low<=w<=high for w in weights):
+                raise ValueError(f"Enter each guest’s weight within the mock range of {low}–{high} kg.")
         if age < p["age"]:
             raise ValueError(f"The minimum guest age for this demo experience is {p['age']}.")
         db.execute("INSERT INTO bookings VALUES(?,?,?,?,?,?,?)", (ref, visitor, slot["id"], size, age, size*p["price"], "Confirmed"))
@@ -305,7 +316,7 @@ def receive_whatsapp_text(db, message, secret):
         vendor_desk.queue_reply(db, ref, vendor, visitor, "WhatsApp", reply)
     else:
         result = vendor_desk.handle(db, {"action":"vendor-answer", "vendor":vendor, "visitor":visitor,
-            "question":content, "channel":"WhatsApp", "trip":"WhatsApp enquiry"}, catalogue(db), clean)
+            "question":content, "channel":"WhatsApp", "trip":"WhatsApp enquiry"}, catalogue(db,vendor), clean)
         ref = result["ref"]
         if result["answer"]:
             reply = result["answer"]
@@ -451,7 +462,7 @@ class Handler(BaseHTTPRequestHandler):
             with connection() as db:
                 vendor = self.operator_workspace(db)
                 self.api(200,{"vendor":vendor if vendor in vendor_desk.VENDORS else None,
-                    "name":vendor_desk.VENDORS.get(vendor), "experience":{"okghumo":"raft","ridge":"ridge-jump"}.get(vendor)})
+                    "name":vendor_desk.VENDORS.get(vendor), "experience":vendor_desk.PRIMARY.get(vendor)})
             return
         if url.path == "/api/state":
             q = parse_qs(url.query)
@@ -525,6 +536,13 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("action") == "encore-discover":
                 self.api(200, {"categories": discover_activity(clean(data.get("question")))})
                 return
+            candidate=None
+            if data.get("action")=="vendor-answer":
+                with connection() as db:
+                    expected,facts,_=vendor_desk.evidence(db,data,catalogue(db,data.get("vendor","")),clean)
+                # Never hold a SQLite write lock while waiting for local inference.
+                if facts or expected["reason"]=="No applicable approved answer":
+                    candidate=vendor_assistant.model_reply(data["question"],expected,facts)
             with connection() as db:
                 db.execute("BEGIN IMMEDIATE")
                 if data.get("action")=="thread-history":
@@ -546,7 +564,7 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("INSERT OR IGNORE INTO guest_messages VALUES(?,?,?,?,?)",(visitor,vendor,key,product,json.dumps(msg)))
                     result={"ok":True}
                 elif data.get("action") in {"vendor-turn","vendor-desk","vendor-answer","vendor-save","vendor-profile","vendor-rules","vendor-routing","vendor-channel","vendor-switch","vendor-publish"}:
-                    result=vendor_desk.handle(db,data,catalogue(db),clean)
+                    result=vendor_desk.handle(db,data,catalogue(db,data.get("vendor","")),clean,candidate)
                     if data["action"] == "vendor-desk":
                         result["slots"] = [s for s in inventory(db) if vendor_desk.owner(s["product"]) == data["vendor"]]
                 else:
