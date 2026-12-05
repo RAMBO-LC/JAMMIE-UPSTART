@@ -18,7 +18,7 @@ The [experience directory](http://127.0.0.1:8787/#explore) also includes heritag
 
 ## Data and boundaries
 
-Five fictional operators share a catalogue of 19 sample experiences in five destinations. Prices, capacity, age limits and meeting points come from the demo fixtures. The server creates four upcoming dates on startup. Booking confirmation rechecks inventory, outstanding operator checks and age inside a single SQLite transaction. Operator replies, bookings and corrected preferences persist across server restarts. The server stores transcripts by traveller and vendor. Guest mode uses a browser-specific synthetic identity. Firebase mode uses a verified account across browsers. Availability and eligibility use deterministic checks. OpenClaw can classify ambiguous discovery requests. Bookings are fictional.
+Five fictional operators share a catalogue of 19 sample experiences in five destinations. Prices, capacity, age limits and meeting points come from the demo fixtures. The server creates four upcoming dates on startup. Booking confirmation rechecks inventory, outstanding operator checks and age inside a single SQLite transaction. Operator replies, bookings and corrected preferences persist across server restarts. The server stores transcripts by traveller and vendor. Guest mode uses a browser-specific synthetic identity. Firebase mode uses a verified account across browsers. Availability and eligibility use deterministic checks. The local Qwen model interprets discovery requests. Bookings are fictional.
 
 Guest demo mode opens the OkGhumo operator console on loopback. Use Firebase mode to exercise customer and vendor access controls. To start with fresh fictional records, stop the server, move `.demo.sqlite3` to a backup filename, clear this origin’s browser storage, and restart.
 
@@ -110,7 +110,7 @@ Operators can add a custom business rule under **Business rules**, or a custom q
 
 Open Encore on the customer storefront, ask “I want to do bungee jumping”, pick a vendor card and ask “What slots are available?” Cards show the vendor, bot name, avatar, and listing. Operators edit the card under Workspace controls.
 
-The installed local setup uses OpenClaw profile `encore-store`, agent `encore`, and Ollama `qwen2.5:7b`. Start Ollama and run `openclaw --profile encore-store gateway run`, then start the storefront normally. The guest demo and local Firebase Auth emulator both read that dedicated profile’s loopback gateway port and credential server-side. A hosted-auth storefront running on this machine can use the same loopback profile with `ENCORE_OPENCLAW_LOCAL_PROFILE=1`. For another configured gateway, set ENCORE_OPENCLAW_TOKEN and ENCORE_OPENCLAW_PORT on the server. Discovery sends the current enquiry to OpenClaw and accepts only catalogue categories. Literal category matches also work if the gateway is unavailable. Seat counts come from the selected experience’s inventory.
+Encore Guide and the vendor assistants use the same local Ollama endpoint and model settings above. Guide searches return catalogue categories. Vendor chats use the selected operator’s approved facts and live inventory. Replies show the model ID when the server accepts Qwen’s result. Literal category search and vendor rules also work offline.
 
 ## Firebase signup
 

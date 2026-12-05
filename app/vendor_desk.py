@@ -290,7 +290,7 @@ def handle(db,data,products,clean,candidate=None):
             if channel=="WhatsApp" and data.get("_wa_recipient"):
                 db.execute("INSERT INTO wa_recipients(ticket,recipient) VALUES(?,?)",(ticket_id,data["_wa_recipient"]))
                 reply += " We’ll also send the resolution to your linked WhatsApp."
-        return {"answer":match["answer"] if match else None,"reply":reply,"ref":ref,"decision":decision,"source":"rules" if decision is baseline else "model","updates":updates}
+        return {"answer":match["answer"] if match else None,"reply":reply,"ref":ref,"decision":decision,"source":"rules" if decision is baseline else "model","model":vendor_assistant.model_name() if decision is not baseline else None,"updates":updates}
 
     answer=clean(data.get("answer"))
     variants=data.get("variants","")

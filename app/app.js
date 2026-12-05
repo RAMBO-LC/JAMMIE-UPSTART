@@ -277,8 +277,8 @@ function drawFilmReaction(bubble,clip){
   source.textContent=clip.film+' · '+clip.credit+' on GIPHY';
   bubble.append(source);
 }
-function say(text,who='desk',link=null,offers=[],meme=null){
-  const message={id:randomId(),text,who,link,offers,sender:botLabel()};
+function say(text,who='desk',link=null,offers=[],meme=null,via=''){
+  const message={id:randomId(),text,who,link,offers,sender:via ? botLabel()+' · '+via : botLabel()};
   if(Number.isInteger(meme)) message.meme=meme;
   history.push(message);persistThread();drawChat();
   const payload={action:'thread-message',vendor:activeVendor,product:chatProduct()?.id || '',message};
@@ -431,12 +431,13 @@ async function chatAnswer(raw){
     if(preference.length>250){say('Please keep the preference under 250 characters.');return 'pending';}
     await action({action:'memory',preference});say('Saved your preference: '+preference+'.');return 'contact';
   }
-  if(!activeVendor && !waitingQuestion){
+  if(!activeVendor){
     const result=await action({action:'encore-discover',question:text});
     const locations=[...new Set(db.products.map(item=>item.city))].filter(city=>query.includes(city.toLowerCase()));
     const listings=db.products.filter(item=>result.categories.includes(item.category) && (!locations.length || locations.includes(item.city)));
     if(result.categories.length){
-      say(listings.length?'Here are your options, sorted by price per guest.':'There are no matching listings for this destination.','desk',null,listings.sort((a,b)=>a.price-b.price).map(item=>item.id));
+      waitingQuestion='';
+      say(listings.length?'Here are your options, sorted by price per guest.':'There are no matching listings for this destination.','desk',null,listings.sort((a,b)=>a.price-b.price).map(item=>item.id),null,result.source==='model'?result.model:'Catalogue search');
       return 'answered';
     }
   }
@@ -467,7 +468,7 @@ async function askVendor(question,p,operatorReview=false){
       key=>['price','food','description','duration','meeting'].includes(key) || key.startsWith('listing:'));
     const recent = history.filter(message=>message.who==='desk').slice(-3);
     const meme = routine && !recent.some(message=>Number.isInteger(message.meme)) ? nextMeme() : null;
-    say(result.answer,'desk',null,[],meme);
+    say(result.answer,'desk',null,[],meme,result.source==='model'?result.model:'Vendor rules');
   }
   else {say(result.reply,'desk',{href:'#trips',label:'Track enquiry'});db=await fetchState();if(route()==='experience')render();}
 }
@@ -516,7 +517,10 @@ document.addEventListener('input',e=>{if(e.target.closest('#booking') && e.targe
 let sendingChat=false;
 async function sendChat(message){
   if(sendingChat)return;
-  sendingChat=true;$('#chat-form button').disabled=true;
+  sendingChat=true;
+  const sendButton=$('#chat-form button');
+  sendButton.disabled=true;
+  sendButton.textContent='Checking…';
   const vendor = activeVendor, productId = chatProduct()?.id || '';
   try{
     const outcome = await chatAnswer(message);
@@ -534,7 +538,7 @@ async function sendChat(message){
       catch { notice('Chat activity could not be saved to the dashboard.'); }
     }
   }catch{say('The desk could not complete that request. Check your connection and try again.');}
-  finally{sendingChat=false;$('#chat-form button').disabled=false;$('#message').focus();}
+  finally{sendingChat=false;sendButton.disabled=false;sendButton.textContent='Send';$('#message').focus();}
 }
 document.addEventListener('click',async e=>{
   if(e.target.closest('a.chat-link'))$('#chat').close();

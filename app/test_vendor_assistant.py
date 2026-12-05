@@ -173,6 +173,19 @@ class Demo(unittest.TestCase):
         other=dict(base,answer="The per-guest price for Splash Bungy Jump (mock) is ₹3,500.")
         with patch.object(va,"model_reply",return_value=other): self.assertEqual(self.ask("price"),other)
 
+    def test_guide_uses_only_catalogue_categories(self):
+        with patch.object(va,"local_json",return_value={"categories":["Rafting"]}):
+            result=self.action(action="encore-discover",question="paddle through rapids")
+            self.assertEqual((result["categories"],result["source"]),(["Rafting"],"model"))
+        with patch.object(va,"local_json",return_value={"categories":["invented activity"]}):
+            result=self.action(action="encore-discover",question="Find rafting")
+            self.assertEqual((result["categories"],result["source"]),(["Rafting"],"rules"))
+
+    def test_conversational_price_uses_vendor_price(self):
+        reply=self.ask("Could you tell me what it costs per person?", "rocks", "rocks-raft")
+        self.assertEqual(reply["facts_used"],["price"])
+        self.assertIn("₹1,500", reply["answer"])
+
     def test_model_understands_paraphrase(self):
         q="What will this set me back?"
         self.assertTrue(self.ask(q)["escalate"])
