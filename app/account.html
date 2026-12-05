@@ -5,12 +5,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Climate+Crisis:YEAR@1979&amp;display=swap" rel="stylesheet">
-  <title>Your account · Encore</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/category-nav.css">
+  <title>Your account · Encore</title><link rel="stylesheet" href="/style.css">
   <script defer src="/auth.js"></script><script defer src="/account.js"></script>
 </head>
 <body class="account-page">
   <header><div class="wrap mast"><a href="/" aria-label="Storefront"><strong class="encore-wordmark" aria-label="Encore">E N C O R E</strong></a></div>
-    <!-- adventure-categories -->
   </header>
   <main class="account-panel">
     <nav class="account-roles" aria-label="Account type"><a id="customer-account" href="/account.html">Customer</a><a id="vendor-account" href="/account.html?role=vendor">Vendor</a></nav>
@@ -31,7 +30,9 @@
       <div id="captcha"></div><button class="primary">Send verification code</button>
     </form>
     <form class="stack" id="code-step" hidden><label class="field">Six-digit verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label><button class="primary">Verify number</button><button type="button" id="change-phone">Change number or resend code</button></form>
+<form class="stack" id="business-step" hidden><h2>Onboard as a business</h2><p>Register your business. Add adventures and packages later in Workspace.</p><label class="field">Business name<input name="business_name" type="text" maxlength="500" required></label><label class="field">Legal name<input name="legal_name" type="text" maxlength="500" required></label><label class="field">Contact person<input name="contact_person" type="text" maxlength="500" required></label><label class="field">Business phone<input name="phone" type="tel" maxlength="500" required></label><label class="field">Business email<input name="email" type="email" maxlength="500" required></label><label class="field">Business address<input name="address" type="text" maxlength="500" required></label><label class="field">GST (if applicable)<input name="gst" type="text" maxlength="500" ></label><label class="field">PAN (if applicable)<input name="pan" type="text" maxlength="500" ></label><label class="field">Registration / licence documents<input name="registration_files" type="file" accept="application/pdf,image/jpeg,image/png" multiple></label><label class="field">Insurance and safety certificates<input name="safety_files" type="file" accept="application/pdf,image/jpeg,image/png" multiple></label><p>Documents are private to your workspace. No bank details are collected.</p><button class="primary">Onboard as a business</button></form>
     <form class="stack" id="vendor-step" hidden>
+      <h2>Already invited to a business?</h2>
       <label class="field">Business invitation code<input name="invite" autocomplete="off" maxlength="128" required></label>
       <button class="primary">Activate my workspace</button>
 

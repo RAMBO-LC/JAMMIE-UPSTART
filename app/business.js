@@ -2,6 +2,12 @@
 const $ = selector => document.querySelector(selector);
 let vendor, experience;
 const statusBox = $('#status');
+const menuButton=$('#workspace-menu'), sidebar=$('.sidebar');
+sidebar.classList.add('nav-ready');
+function closeMenu(){sidebar.classList.remove('menu-open');menuButton.setAttribute('aria-expanded','false');menuButton.textContent='Menu';}
+menuButton.onclick=()=>{const open=sidebar.classList.toggle('menu-open');menuButton.setAttribute('aria-expanded',String(open));menuButton.textContent=open?'Close menu':'Menu';};
+$('#workspace-navigation').addEventListener('click',event=>{if(event.target.closest('a')&&matchMedia('(max-width:680px)').matches){closeMenu();$('#main').focus();}});
+sidebar.addEventListener('keydown',event=>{if(event.key==='Escape'){closeMenu();menuButton.focus();}});
 const field = (form, name) => form.elements.namedItem(name);
 const displayDate = day => new Date(day+'T12:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 let state, generation = 0, tab = 'new', answerId = '', ticket, departure;
@@ -50,6 +56,9 @@ function showModule() {
   if (state) renderQueries();
   $('#heading').textContent = seats ? 'Seat management' : active?.textContent.trim().replace(/\s+\d+$/, '') || 'AIDEX';
   $('#description').textContent = seats ? 'Manage the departures and ticket availability your assistant checks.' : 'Manage your assistant, its approved answers and the customers waiting for you.';
+  if(!seats && aiView==='overview')$('#description').textContent='Your enquiries, follow-ups and assistant activity at a glance.';
+  if(!seats && aiView==='controls')$('#description').textContent='Manage your adventures, spots and business details.';
+  $('#manage-services').hidden=seats||aiView!=='overview';
   $('#new').hidden = seats || !['queries','workshop','report'].includes(aiView);
   $('#ai').hidden = !state || seats;
   $('#seats').hidden = !state || !seats;
@@ -270,6 +279,11 @@ function renderAI() {
   rules.replaceChildren(...state.answers.filter(item=>item.kind === 'rule').map(savedAnswerRow));
   if (!rules.children.length) empty(rules,'No custom business rules yet.');
   const activity = state.products.find(p=>p.id===experience);
+  $('#listing-settings').hidden = true;
+  if (state.editable_listing && activity) {
+    for (const key of ['name','city','duration','description','price']) field($('#listing-settings'),key).value = activity[key];
+    $('#listing-preview').href = '/#experience?' + new URLSearchParams({id:experience});
+  }
   field($('#rules-settings'),'age').value = activity?.age ?? '';
   field($('#rules-settings'),'meeting').value = activity?.meeting ?? '';
   field($('#routing-settings'),'owner').value = state.settings.handoff_owner;
@@ -421,6 +435,7 @@ function settingsForm(id, action, payload, message) {
     finally { button.disabled = false; }
   };
 }
+settingsForm('#listing-settings','vendor-listing',form=>({...Object.fromEntries(new FormData(form)),product:experience,price:field(form,'price').valueAsNumber}),'Experience listing updated.');
 settingsForm('#card-settings','vendor-profile',form=>Object.fromEntries(new FormData(form)),'Marketplace card saved.');
 settingsForm('#rules-settings','vendor-rules',f=>({product:experience,age:field(f,'age').valueAsNumber,meeting:field(f,'meeting').value}),'Experience rules published.');
 settingsForm('#routing-settings','vendor-routing',f=>({owner:field(f,'owner').value}),'New follow-up owner saved.');
@@ -465,7 +480,8 @@ async function start() {
       return;
     }
     vendor = assigned.vendor;
-    experience = assigned.experience;
+    experience = assigned.experience || '';
+    if (!location.hash) window.history.replaceState(null,'','#ai/controls');
     $('#workspace-name').textContent = assigned.name + ' / Operator workspace';
   } catch (err) { statusBox.textContent = err.message; return; }
   await load('',true);

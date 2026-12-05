@@ -26,6 +26,10 @@
 
 [Open the guest storefront](http://127.0.0.1:8787/) · [Open Encore Guide](http://127.0.0.1:8787/#guide) · [Open AI Desk](http://127.0.0.1:8787/business.html)
 
+## Vendor onboarding update
+
+Business-only onboarding now opens Workspace with a skippable first-service empty state. Vendors can manage multiple spots, single adventures/variants and multi-activity packages; upload private documents and public media; and edit/filter/duplicate/pause/soft-delete services. Additive migrations preserve existing data. Eleven backend tests and JavaScript syntax checks pass; the package editor was inspected at mobile width. [Setup, migration, validation and limits](../app/README.md#business-onboarding-and-multi-service-workspace). New services publish immediately and accept enquiries; full eligibility-aware checkout and generated departure inventory remain unfinished.
+
 ## Next work
 
 1. **Research team** — complete two booking-operator interviews. Capture a missed enquiry, who owned the promised reply, and when the customer heard back. The tracker currently has two empty entries. [[../02 Research/Interview Tracker|Interview tracker]]
