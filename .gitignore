@@ -21,3 +21,6 @@ venv/
 
 # Logs
 *.log
+
+# Local fictional booking state
+app/.demo.sqlite3*
