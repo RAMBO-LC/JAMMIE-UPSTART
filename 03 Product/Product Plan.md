@@ -27,4 +27,7 @@ See [[Differentiation]] for the proposed **Saturday Promise Ledger**: evidence, 
 - No keys in browser code. Any required secret belongs in a local/server-side environment and should not be committed.
 
 ## Build status
-Frontend first slice started in `app/` as dependency-light HTML/CSS/JS. It uses fictional data and includes a queue, conversation, customer memory, promise statuses, and human follow-up. Interaction is currently a visual prototype; navigation and new-enquiry actions are not fully implemented. Update when the PPT clarifies submission needs and the team chooses a stack.
+
+The [local demo and setup guide](../app/README.md) connects the customer storefront and operator desk through shared SQLite inventory. Travellers can filter eight fictional experiences, check dates and rules, confirm a demo booking and view the itemised bill. Unanswered questions retain their trip context and owner. Operators can reply, clear a booking check, correct customer memory or cancel a departure. The chat currently uses deterministic intents. Operator interviews and scenario testing remain pending.
+
+The local concept now includes two fictional vendor assistants. The marketplace routes a question to the selected business. Its operator manages reusable answers, alternative phrasings and experience-specific exceptions in the business answer desk. Customer questions that reach a vendor library are grouped by wording and experience.

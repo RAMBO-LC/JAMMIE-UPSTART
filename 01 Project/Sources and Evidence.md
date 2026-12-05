@@ -21,3 +21,7 @@ Keep direct observations separate from interpretations. Record date, source, and
 - [[../02 Research/Shared Context/Consumer Research|Consumer segment research]]
 - [[../02 Research/Shared Context/Metrics Register|Metrics register]]
 - [[../02 Research/Shared Context/Entities|Entities register]]
+
+## Customer storefront visual reference · 5 December 2026
+
+- [Original supplied homepage capture](../05%20Sources/screencapture-bucketlistt-2026-12-05-10_18_21.png) and [Bucketlistt homepage](https://www.bucketlistt.com/). Observed design elements include activity shortcuts, a mountain banner, destination cards, experience grids and FAQs. These informed the local customer experience. No observed price, review, operator rule or availability was adopted as verified demo inventory.

@@ -9,6 +9,7 @@ import re
 import sqlite3
 import sys
 import uuid
+import vendor_desk
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / ".demo.sqlite3"
@@ -30,6 +31,7 @@ def initialize():
         CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY, visitor TEXT, product TEXT, question TEXT, context TEXT, reply TEXT DEFAULT '', status TEXT DEFAULT 'Open', hold INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS memory(visitor TEXT PRIMARY KEY, product TEXT DEFAULT '', preference TEXT DEFAULT '');
         """)
+        vendor_desk.initialize(db)
         for p in CATALOG:
             for offset in range(4):
                 day = str(date.today() + timedelta(days=offset + 1))
@@ -50,7 +52,7 @@ def snapshot(db, visitor, desk):
     where, args = ("", ()) if desk else (" WHERE visitor=?", (visitor,))
     def rows(table):
         return [dict(r) for r in db.execute(f"SELECT * FROM {table}{where} ORDER BY rowid DESC", args)]
-    return dict(products=CATALOG, slots=inventory(db), bookings=rows("bookings"), tickets=rows("tickets"), memories=rows("memory"))
+    return dict(vendors=vendor_desk.VENDORS,profiles=vendor_desk.profiles(db),products=[dict(p,vendor=vendor_desk.owner(p["id"])) for p in CATALOG], slots=inventory(db), bookings=rows("bookings"), tickets=rows("tickets"), memories=rows("memory"))
 
 
 def clean(value, limit=500):
@@ -85,6 +87,10 @@ def change(db, data, visitor):
     elif action == "question":
         db.execute("INSERT INTO tickets(id,visitor,product,hold,question,context) VALUES(?,?,?,?,?,?)", (str(uuid.uuid4()), visitor, product, int(bool(product)), clean(data.get("question")), clean(data.get("context","General enquiry"), 400)))
     elif action == "reply":
+        if "vendor" in data:
+            ticket = db.execute("SELECT * FROM tickets WHERE id=?", (data.get("id"),)).fetchone()
+            if not ticket or not vendor_desk.owns_ticket(data["vendor"], ticket):
+                raise ValueError("Choose an enquiry from this business.")
         updated=db.execute("UPDATE tickets SET reply=?,status='Answered',hold=CASE WHEN ? THEN 0 ELSE hold END WHERE id=?", (clean(data.get("reply")),data.get("clear") is True,data.get("id")))
         if not updated.rowcount:
             raise ValueError("This enquiry has already been updated.")
@@ -96,10 +102,25 @@ def change(db, data, visitor):
             db.execute("UPDATE memory SET preference=? WHERE visitor=?",(pref.strip(),visitor))
         if "product" in data:
             db.execute("UPDATE memory SET product=? WHERE visitor=?",(product,visitor))
+    elif action == "set-capacity":
+        slot = next((s for s in inventory(db) if s["id"] == data.get("slot")), None)
+        if not slot or slot["cancelled"] or vendor_desk.owner(slot["product"]) != data.get("vendor"):
+            raise ValueError("Choose an open departure for this business.")
+        capacity = data.get("capacity")
+        booked = slot["capacity"] - slot["remaining"]
+        if slot["capacity"] != data.get("previous"):
+            raise ValueError("Capacity has changed. Refresh the departures and try again.")
+        if type(capacity) is not int or not 0 <= capacity <= 999:
+            raise ValueError("Enter a total seat capacity between 0 and 999.")
+        if capacity < booked:
+            raise ValueError(f"This departure has {booked} confirmed seats. Set capacity to at least {booked}.")
+        db.execute("UPDATE slots SET capacity=? WHERE id=?", (capacity, slot["id"]))
     elif action == "cancel-slot":
         sid = data.get("slot")
         slot = db.execute("SELECT * FROM slots WHERE id=? AND cancelled=0",(sid,)).fetchone()
         if not slot: raise ValueError("This departure is already closed.")
+        if "vendor" in data and vendor_desk.owner(slot["product"]) != data["vendor"]:
+            raise ValueError("Choose a departure from this business.")
         db.execute("UPDATE slots SET cancelled=1 WHERE id=?",(sid,))
         for b in db.execute("SELECT * FROM bookings WHERE slot=? AND status='Confirmed'",(sid,)).fetchall():
             db.execute("UPDATE bookings SET status='Cancelled by operator' WHERE id=?",(b["id"],))
@@ -128,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.api(200,snapshot(db,q.get("visitor",[""])[0],q.get("desk")==["1"]))
             return
         path = url.path.lstrip("/") or "index.html"
-        if path not in {"index.html","app.js","style.css"} and not re.fullmatch(r"assets/[a-z0-9-]+\.(avif|webp|png)",path):
+        if path not in {"index.html","app.js","style.css","business.html","business.js","business.css"} and not re.fullmatch(r"assets/[a-z0-9-]+\.(avif|webp|png)",path):
             self.send_error(404);return
         file = ROOT / path
         if not file.is_file(): self.send_error(404);return
@@ -144,8 +165,14 @@ class Handler(BaseHTTPRequestHandler):
             visitor=clean(data.get("visitor"),60)
             with connection() as db:
                 db.execute("BEGIN IMMEDIATE")
-                change(db,data,visitor)
-            self.api(200,{"ok":True})
+                if data.get("action") in {"vendor-desk","vendor-answer","vendor-save","vendor-profile"}:
+                    result=vendor_desk.handle(db,data,PRODUCT,clean)
+                    if data["action"] == "vendor-desk":
+                        result["slots"] = [s for s in inventory(db) if vendor_desk.owner(s["product"]) == data["vendor"]]
+                else:
+                    change(db,data,visitor)
+                    result={"ok":True}
+            self.api(200,result)
         except (ValueError, TypeError, AttributeError, sqlite3.IntegrityError) as e:
             self.api(400,{"error":str(e)})
 

@@ -15,9 +15,9 @@
     <nav id="shortcuts" aria-label="Browse activities"></nav>
   </header>
   <main id="main" tabindex="-1"><div class="wrap loading">Loading adventures…</div></main>
-  <footer><div class="wrap footer"><a href="#home"><img src="assets/logo.avif" alt="bucketlistt home"></a><nav aria-label="Footer"><a href="#explore">Experiences</a><a href="#trips">My trips</a><button data-do="chat">Booking desk</button><a href="#operator">Operator desk</a></nav><small>OkGhumo · Fictional booking demo</small></div></footer>
+  <footer><div class="wrap footer"><a href="#home"><img src="assets/logo.avif" alt="bucketlistt home"></a><nav aria-label="Footer"><a href="#explore">Experiences</a><a href="#trips">My trips</a><button data-do="chat">Booking desk</button><a href="/business.html">Operator dashboard</a></nav><small>OkGhumo · Fictional booking demo</small></div></footer>
   <button class="launcher" data-do="chat"><svg viewBox="0 0 24 24"><path d="M4 13v-2a8 8 0 0 1 16 0v5a3 3 0 0 1-3 3h-3"/><rect x="3" y="10" width="4" height="6" rx="2"/><rect x="17" y="10" width="4" height="6" rx="2"/></svg>Booking desk</button>
-  <dialog id="chat"><div class="chat-head"><div><strong>Adventure booking desk</strong><small>OkGhumo · Demo assistant</small></div><button data-do="close-chat" aria-label="Close chat">×</button></div><div id="messages" role="log" aria-live="polite"></div><div id="suggestions"></div><form id="chat-form"><input id="message" maxlength="500" placeholder="Ask about your trip…" aria-label="Message the booking desk" required><button class="primary">Send</button></form></dialog>
+  <dialog id="chat"><div class="chat-head"><div><strong>Adventure booking desk</strong><small>OkGhumo · Demo assistant</small></div><button data-do="close-chat" aria-label="Close chat">×</button></div><label class="field chat-routing">Chat with<select id="chat-vendor"></select></label><div id="messages" role="log" aria-live="polite"></div><div id="suggestions"></div><form id="chat-form"><input id="message" maxlength="500" placeholder="Ask about your trip…" aria-label="Message the booking desk" required><button class="primary">Send</button></form></dialog>
   <div id="notice" role="status"></div>
 </body>
 </html>

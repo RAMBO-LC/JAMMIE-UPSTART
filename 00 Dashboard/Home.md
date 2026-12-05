@@ -3,6 +3,7 @@
 > Status: **Active** · Company/challenge: **Bucketlistt / OkGhumo** · PPT: **Pending**
 
 ## Start here
+- [Customer storefront, operator desk and demo walkthrough](../app/README.md)
 - [[../01 Project/Team Context|Shared team context]]
 - [[../01 Project/Project Brief|Project brief]]
 - [[../01 Project/Requirements and Decisions|Requirements and decisions]]
@@ -17,7 +18,7 @@
 2. Talk to at least two people at small businesses that take bookings by phone or WhatsApp.
 3. Validate the proposed Saturday Promise Ledger differentiator with operators.
 4. Agree on the smallest demo slice after reviewing the shared context and research.
-5. Build a safe fictional demo and prepare the business case and 30–45 second reel.
+5. Walk through the local demo with the team and prepare the business case and 30–45 second reel.
 6. Add the PPT when available; revise scope and deadlines from it.
 
 ## Guardrails

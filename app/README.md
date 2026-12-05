@@ -17,3 +17,9 @@ One fictional operator offers eight sample experiences in five destinations. Pri
 The operator console is deliberately accessible to local demo participants. Run on loopback only. To start with fresh fictional records, stop the server, move `.demo.sqlite3` to a backup filename, clear this origin’s browser storage, and restart.
 
 The visual reference is the supplied Bucketlistt homepage capture from 5 December 2026. Destination and experience photography excerpts come from that capture. The header logo, hero image and category icons come from the public Bucketlistt homepage. These assets are included as local visual references for the team’s prototype. Production use would need independently cleared imagery and branding.
+
+## Vendor assistants
+
+Open [Business answer desk](http://127.0.0.1:8787/business.html) and select a fictional vendor. Publish or pause a question, its alternative phrasings and the approved reply. Each vendor has a separate library. An experience-specific reply takes precedence over a business-wide reply. Customer questions reaching the library appear with a frequency count and can be used to prepare a new answer.
+
+On the storefront, ask “Will food be available?” and choose OkGhumo or Ridgeline Adventures. The marketplace passes the question to that business. Opening chat on an experience selects its vendor directly. A conservative local phrase matcher handles wording variants. Missing or ambiguous answers offer a human handoff. The workspace picker simulates business access on loopback and has no production authentication.
