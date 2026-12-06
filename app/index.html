@@ -31,12 +31,14 @@
           <h2 class="guide-only">Your conversations</h2>
           <button class="clear-memory" type="button" data-do="clear-memory">Clear chat memory</button>
           <nav id="thread-tabs" aria-label="Your conversations"></nav>
+          <label class="wa-offers"><input type="checkbox" id="wa-offers"> Send me WhatsApp offers if a chat doesn’t help. At most 3 messages, reply STOP anytime.</label>
           <label class="field chat-routing" id="reply-route-label" hidden>Send resolved replies to<select id="reply-route"></select></label>
         </aside>
         <div class="chat-stream">
           <small id="chat-context">Encore Guide · Mock data only · Messages and trip context go to Groq</small>
           <div id="messages" role="log" aria-label="Messages" aria-live="polite"></div>
           <details id="saved-questions" hidden><summary>Ask a previous question</summary><div></div></details>
+          <div id="chat-feedback" class="chat-feedback">Was this chat helpful? <button type="button" data-do="chat-feedback" data-helpful="1" aria-label="Yes, helpful">👍</button> <button type="button" data-do="chat-feedback" data-helpful="0" aria-label="No, not helpful">👎</button></div>
           <form id="chat-form"><input id="message" maxlength="500" placeholder="Ask about your trip…" aria-label="Message the booking desk" required><button class="primary">Send</button></form>
         </div>
       </div>

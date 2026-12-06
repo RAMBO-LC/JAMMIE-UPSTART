@@ -105,6 +105,35 @@ Open Encore on the customer storefront, ask “I want to do bungee jumping”, p
 
 Encore Guide and the vendor assistants use the same Groq endpoint and model settings above. Guide searches return catalogue categories. Vendor chats use the selected operator’s approved facts and live inventory. Replies show the model ID when the server accepts Groq’s result. Literal category search and vendor rules also work offline or on fallback.
 
+## WhatsApp win-back offers
+
+A traveller who opts in (the **Send me WhatsApp offers** box in the chat sidebar) and then has an unsatisfying chat receives up to three offers on WhatsApp. A chat counts as unsatisfying after a 👎 on **Was this chat helpful?**, or when a vendor-chat message is clearly negative, such as “this bot is useless” or “bakwas”. Opting in up to 24 hours after a bad chat also starts the sequence. The rules are deterministic and live in `winback.py`.
+
+| Message | Sent after the chat | Offer | Cap | Minimum booking |
+|---|---|---|---|---|
+| 1 | 1 hour | 10% off | ₹100 | ₹799 |
+| 2 | 3 days | 15% off | ₹150 | ₹999 |
+| 3 | 6 days | 20% off | ₹200 | ₹1,299 |
+
+Each message carries a new single-use code tied to that traveller, valid for 48 hours, and a tracked link (`/r/<token>`). The link opens the experience with the coupon ready on the booking form, which shows the saving and amount due. The bill lists the listed price, the coupon discount and the amount due. Listed prices never change to offset a discount.
+
+The sequence stops when the traveller opens a link, books anything, replies STOP (also “unsubscribe”, “band karo”, “mat bhejo”) or turns off the checkbox. A redeemed code voids the traveller’s other codes. A traveller gets at most one sequence every 30 days, no percentage goes above 20%, and nothing is sent between 9 PM and 9 AM India time. The operator API action `winback-overview` lists sequences, clicks, redemptions and total discount given.
+
+In demo mode, messages appear as simulated WhatsApp notifications on the storefront. To try the whole flow quickly, start the server with `WINBACK_DELAYS_HOURS=0,0.01,0.02 WINBACK_QUIET_HOURS= python3 server.py`, tick the offers box, give a chat 👎, and wait about a minute.
+
+Live sending uses the WhatsApp Cloud API settings of the existing worker (`AIDEX_WHATSAPP_ENABLED`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_GRAPH_VERSION`, `WHATSAPP_APP_SECRET`) and a verified WhatsApp number from Firebase or the gateway. Opt-in is refused without one. Each step needs a Meta-approved **marketing** template with six body variables in this order: percent, cap in rupees, minimum booking in rupees, code, validity in hours, link. Example: “Sorry our chat didn’t help. Here’s {{1}}% off your next adventure, up to ₹{{2}} off bookings of ₹{{3}} or more. Code {{4}}, valid {{5}} hours: {{6}}. Reply STOP to opt out.”
+
+| Setting | Default |
+|---|---|
+| `WINBACK_TEMPLATE_STEP1`, `_STEP2`, `_STEP3` | Unset. Without a template the step is shown as a demo preview only. |
+| `WINBACK_PUBLIC_URL` | `http://127.0.0.1:8787`. Public address used in tracked links. |
+| `WINBACK_PERCENTS` / `WINBACK_CAPS_INR` / `WINBACK_MIN_ORDER_INR` | `10,15,20` / `100,150,200` / `799,999,1299` |
+| `WINBACK_DELAYS_HOURS` | `1,72,144` |
+| `WINBACK_MAX_PERCENT` | `20`. Hard ceiling for any step. |
+| `WINBACK_CODE_TTL_HOURS` / `WINBACK_COOLDOWN_DAYS` | `48` / `30` |
+| `WINBACK_QUIET_HOURS` / `WINBACK_TIMEZONE` | `21-9` / `Asia/Kolkata`. Empty disables quiet hours. |
+| `WINBACK_ENABLED` / `WINBACK_TICK_SECONDS` | `1` / `30`. The server sends due messages from a background thread. |
+
 ## Firebase signup
 
 Create an account with email and password, verify the email link, and link a mobile number with an SMS code. Returning travellers sign in with email and password. Open the storefront and operator dashboard at the same site address and port in the same browser profile to share a sign-in. Account creation grants customer access. On the Vendor signup tab an existing verified account can register their business, then create services in Workspace. Registration atomically creates a business, listing, departure and UID-bound dashboard membership in SQLite. No new Firebase account is needed. Alternatively, the verified user activates an existing workspace with a single-use invitation issued for the same email address. Invitations expire after 48 hours. A trusted administrator issues one from the app directory using the same database as the server, for example `AIDEX_DB=/path/to/workspace.sqlite3 python3 operator_access.py ridge operator@example.test`. Existing Firebase `operator_vendor` claims are also supported. The backend verifies Firebase ID tokens, checks revocation, and derives the traveller identity from the UID. Signing out clears the storefront's browser cache. Selecting WhatsApp on an enquiry is a separate choice.

@@ -143,3 +143,8 @@
 @media (prefers-reduced-motion: reduce) {
   .typing-dots span, .typing-bar, .bubble-enter, #chat-form button[aria-busy="true"] {animation: none}
 }
+
+/* WhatsApp win-back: opt-in and chat feedback */
+.wa-offers{display:flex;gap:.5rem;align-items:flex-start;font-size:.85rem;margin:.75rem 0;line-height:1.35}
+.chat-feedback{font-size:.85rem;display:flex;gap:.35rem;align-items:center;margin:.25rem 0}
+.chat-feedback button{background:none;border:1px solid currentColor;border-radius:999px;padding:.1rem .5rem;cursor:pointer}

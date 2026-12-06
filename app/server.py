@@ -19,6 +19,8 @@ import vendor_memes
 import vendor_assistant
 import operator_access
 import workspace_services
+import threading
+import winback
 
 ROOT = Path(__file__).resolve().parent
 
@@ -70,7 +72,7 @@ if MODE == "firebase":
     firebase_admin.initialize_app(options={"projectId": project})
     AUTH_CONFIG.update(firebase=web_config, emulator=emulator)
 
-PUBLIC_ACTIONS = {"clear-chat-memory","thread-message","thread-history","vendor-preference","encore-discover","book","memory","question","vendor-answer","vendor-turn"}
+PUBLIC_ACTIONS = {"winback-optin","winback-status","winback-feedback","winback-coupon","clear-chat-memory","thread-message","thread-history","vendor-preference","encore-discover","book","memory","question","vendor-answer","vendor-turn"}
 
 CATALOG = json.loads((ROOT / "catalog.json").read_text())
 PRODUCT = {p["id"]: p for p in CATALOG}
@@ -147,6 +149,7 @@ def initialize():
         operator_access.initialize(db)
         vendor_desk.initialize(db)
         workspace_services.initialize(db)
+        winback.initialize(db)
         for p in CATALOG:
             for offset in range(4):
                 day = str(date.today() + timedelta(days=offset + 1))
@@ -222,8 +225,12 @@ def change(db, data, visitor):
                 raise ValueError(f"Enter each guest’s weight within the mock range of {low}–{high} kg.")
         if age < p["age"]:
             raise ValueError(f"The minimum guest age for this demo experience is {p['age']}.")
-        db.execute("INSERT INTO bookings VALUES(?,?,?,?,?,?,?)", (ref, visitor, slot["id"], size, age, size*p["price"], "Confirmed"))
-        db.execute('INSERT INTO booking_snapshots VALUES(?,?)', (ref,json.dumps(dict(product=p,total=size*p['price'],guests=size))))
+        total = size*p["price"]
+        discount, coupon = winback.redeem(db, visitor, data["coupon"], ref, total) if data.get("coupon") else (0, None)
+        db.execute("INSERT INTO bookings(id,visitor,slot,guests,age,total,status,discount,coupon) VALUES(?,?,?,?,?,?,?,?,?)",
+                   (ref, visitor, slot["id"], size, age, total, "Confirmed", discount, coupon))
+        db.execute('INSERT INTO booking_snapshots VALUES(?,?)', (ref,json.dumps(dict(product=p,total=total,guests=size,discount=discount,coupon=coupon))))
+        winback.booked(db, visitor)
     elif action == "question":
         routed_vendor = vendor_desk.owner(product, db) if product else next((key for key,name in vendor_desk.vendors(db).items() if data.get("context","").startswith(name+" · ")), "")
         ref = data.get("query_ref")
@@ -473,6 +480,8 @@ class Handler(BaseHTTPRequestHandler):
                             continue
                         if not AUTH_CONFIG.get("emulator"):
                             for message in value.get("messages", []):
+                                if message.get("type") == "text" and winback.inbound_text(db, message.get("from",""), message.get("text",{}).get("body","")):
+                                    continue
                                 db.commit()
                                 with connection() as incoming:
                                     receive_whatsapp_text(incoming, message, secret)
@@ -496,6 +505,19 @@ class Handler(BaseHTTPRequestHandler):
             self.whatsapp_webhook();return
         if not self.trusted_request(): return
         url = urlparse(self.path)
+        tracked = re.fullmatch(r"/r/([A-Za-z0-9_-]{8,40})", url.path)
+        if tracked:
+            with connection() as db:
+                found = winback.click(db, tracked[1])
+            target = "/#explore"
+            if found:
+                target = "/?" + urlencode({"coupon": found["code"]}) + ("#experience?" + urlencode({"id": found["product"]}) if found["product"] else "#explore")
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            return
         if url.path.startswith("/api/media/") or url.path.startswith("/api/document/"):
             with connection() as db:
                 f = db.execute("SELECT * FROM vendor_files WHERE id=?", (url.path.split('/')[-1],)).fetchone()
@@ -603,6 +625,35 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 if str(data.get("action","")).startswith("workspace-"):
                     result=workspace_services.handle(db,data["vendor"],data)
+                elif data.get("action")=="winback-optin":
+                    if data.get("opt_in") is True:
+                        recipient = data["_wa_recipient"]
+                        if MODE != "demo" and not recipient:
+                            raise ValueError("Verify your WhatsApp number before turning on offers.")
+                        winback.opt_in(db, visitor, recipient)
+                    elif data.get("opt_in") is False:
+                        winback.opt_out(db, visitor)
+                    else:
+                        raise ValueError("Choose whether to receive WhatsApp offers.")
+                    result={"opted_in":winback.is_opted_in(db,visitor)}
+                elif data.get("action")=="winback-status":
+                    result={"opted_in":winback.is_opted_in(db,visitor)}
+                elif data.get("action")=="winback-feedback":
+                    vendor=data.get("vendor","")
+                    if vendor and vendor not in vendor_desk.vendors(db):
+                        raise ValueError("Unknown conversation.")
+                    product=data.get("product","")
+                    if product and product not in catalogue(db):
+                        raise ValueError("Select an experience from the catalogue.")
+                    helpful=data.get("helpful")
+                    if type(helpful) is not bool:
+                        raise ValueError("Choose whether the chat helped.")
+                    seq=winback.record_signal(db,visitor,vendor,product,helpful=helpful)
+                    result={"ok":True,"opted_in":winback.is_opted_in(db,visitor),"scheduled":bool(seq)}
+                elif data.get("action")=="winback-coupon":
+                    result=winback.coupon_details(db,visitor,clean(data.get("code"),20))
+                elif data.get("action")=="winback-overview":
+                    result=winback.overview(db)
                 elif data.get("action")=="thread-history":
                     result={"messages":[dict(row) for row in db.execute("SELECT vendor,product,content FROM guest_messages WHERE visitor=? ORDER BY rowid",(visitor,))]}
                 elif data.get("action")=="clear-chat-memory":
@@ -643,6 +694,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif data.get("action") in {"vendor-listing","vendor-turn","vendor-desk","vendor-answer","vendor-save","vendor-profile","vendor-rules","vendor-routing","vendor-channel","vendor-switch","vendor-publish"}:
                     scoped = catalogue(db, data.get("vendor")) if data["action"] == "vendor-answer" else catalogue(db)
                     result=vendor_desk.handle(db,data,scoped,clean,candidate,model_attempted)
+                    if data["action"] == "vendor-answer" and isinstance(data.get("question"), str):
+                        winback.record_signal(db, visitor, data.get("vendor",""), data.get("product","") if data.get("product") in catalogue(db) else "", text=data["question"])
                     if data["action"] == "vendor-desk":
                         result["slots"] = [s for s in inventory(db) if vendor_desk.owner(s["product"], db) == data["vendor"]]
                 else:
@@ -657,6 +710,15 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     initialize()
+    if os.environ.get("WINBACK_ENABLED", "1") == "1":
+        def winback_loop():
+            while True:
+                try:
+                    winback.run_due(connection)
+                except (sqlite3.Error, ValueError) as exc:
+                    print("Win-back run failed:", exc, file=sys.stderr, flush=True)
+                time.sleep(float(os.environ.get("WINBACK_TICK_SECONDS", "30")))
+        threading.Thread(target=winback_loop, daemon=True).start()
     port=int(sys.argv[1]) if len(sys.argv)>1 else 8787
     print(f"Adventure storefront running at http://127.0.0.1:{port}",flush=True)
     ThreadingHTTPServer(("127.0.0.1",port), Handler).serve_forever()

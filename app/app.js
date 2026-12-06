@@ -17,6 +17,11 @@ function randomId() {
   return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
 let visitor = saved('visitor',null) || 'Guest-'+randomId().slice(0,8);
+let coupon = null;
+{
+  const linked=new URLSearchParams(location.search).get('coupon');
+  if(linked && /^[A-Z0-9]{4,20}$/i.test(linked)){store('coupon-code',linked.toUpperCase());window.history.replaceState(null,'',location.pathname+location.hash);}
+}
 store('visitor',visitor);
 let db, generation=0, operatorTab='Enquiries', inventoryFilter='', noticeTimer, bookingReference;
 let drafts=saved('drafts-'+visitor,{}), history=[], pending=null;
@@ -102,7 +107,7 @@ function detail(){
   const days=[...new Set(slots.map(s=>s.day))];
   const weights=p.weight_range?'<label class="field">Guest weights in kg ('+p.weight_range.join('–')+' per guest)<input name="weights" value="'+escape(d.weights||'')+'" placeholder="One weight per guest, separated by commas" required></label>':'';
   return '<section class="wrap page"><a class="crumb" href="'+browseUrl('city',p.city)+'">← '+escape(p.city)+' experiences</a><div class="detail-layout"><article>'+photoDetail(p)+'<p class="sub">'+escape(p.city)+' · '+escape(p.category)+'</p><h1>'+escape(p.name)+'</h1><p>'+escape(p.description)+'</p>'+serviceTerms(p)+'<dl class="detail-list"><div><dt>Duration</dt><dd>'+escape(p.duration)+'</dd></div><div><dt>Meeting point</dt><dd>'+escape(p.meeting)+'</dd></div><div><dt>Guest rule</dt><dd>Ages '+p.age+' and up</dd></div><div><dt>Source</dt><dd>'+escape(db.vendors[p.vendor])+' demo activity rules</dd></div></dl><button class="secondary" data-do="chat">Talk to their bot</button></article>'+
-  '<aside class="panel booking-form"><h2>Choose your departure</h2><p><b>'+money(p.price)+'</b> / guest</p><form id="booking" class="stack"><label class="field">Date<select name="day">'+days.map(dayValue=>'<option value="'+dayValue+'" '+(day===dayValue?'selected':'')+'>'+prettyDay(dayValue)+'</option>').join('')+'</select></label><label class="field">Departure<select name="slot">'+slotOptions(p,day,d.slot)+'</select></label><div class="form-grid"><label class="field">Guests<input type="number" min="1" max="30" name="guests" value="'+escape(d.guests)+'" required></label><label class="field">Youngest age<input type="number" min="1" max="110" name="age" placeholder="Age in years" value="'+escape(d.age)+'" required></label></div>'+weights+'<div class="row"><b>Group total</b><strong id="total"></strong></div><div id="rule-note" class="hint" role="status"></div><button class="primary" id="confirm">Confirm demo booking</button><small>Fictional departure. No payment is collected.</small></form></aside></div></section>';
+  '<aside class="panel booking-form"><h2>Choose your departure</h2><p><b>'+money(p.price)+'</b> / guest</p><form id="booking" class="stack"><label class="field">Date<select name="day">'+days.map(dayValue=>'<option value="'+dayValue+'" '+(day===dayValue?'selected':'')+'>'+prettyDay(dayValue)+'</option>').join('')+'</select></label><label class="field">Departure<select name="slot">'+slotOptions(p,day,d.slot)+'</select></label><div class="form-grid"><label class="field">Guests<input type="number" min="1" max="30" name="guests" value="'+escape(d.guests)+'" required></label><label class="field">Youngest age<input type="number" min="1" max="110" name="age" placeholder="Age in years" value="'+escape(d.age)+'" required></label></div>'+weights+'<div class="row"><b>Group total</b><strong id="total"></strong></div><div id="coupon-line" class="hint" hidden></div><div id="rule-note" class="hint" role="status"></div><button class="primary" id="confirm">Confirm demo booking</button><small>Fictional departure. No payment is collected.</small></form></aside></div></section>';
 }
 function photoDetail(p){
   if(p.photo)return '<img class="detail-img" src="'+escape(p.photo)+'" alt="'+escape(p.name)+'">';
@@ -127,12 +132,31 @@ function checkForm(){
     age<p.age?'The operator’s minimum age is '+p.age+'. This group cannot book this activity.':
     invalidWeights?'Enter one weight per guest within the listed mock range.':'';
   $('#total').textContent=count>=1&&count<=30?money(count*p.price):'—';
+  showCoupon(count>=1&&count<=30?count*p.price:0);
   $('#rule-note').textContent=reason;$('#confirm').disabled=Boolean(reason);
+}
+function couponDiscount(total){
+  if(!coupon||total<coupon.min_order_inr)return 0;
+  return Math.min(coupon.cap_inr,Math.floor(total*coupon.percent/100));
+}
+function showCoupon(total){
+  const line=$('#coupon-line');if(!line)return;
+  if(!coupon){line.hidden=true;return;}
+  const off=couponDiscount(total),until=new Date(coupon.expires_at*1000).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+  line.hidden=false;
+  line.textContent='Coupon '+coupon.code+': '+coupon.percent+'% off, up to '+money(coupon.cap_inr)+', on bookings of '+money(coupon.min_order_inr)+' or more. Valid until '+until+'. '+
+    (off?'You save '+money(off)+'. Amount due '+money(total-off)+'.':'Add guests to reach the minimum booking value.');
+}
+async function loadCoupon(){
+  const code=saved('coupon-code',null);
+  if(!code){coupon=null;return;}
+  try{coupon=await action({action:'winback-coupon',code});}
+  catch(err){coupon=null;store('coupon-code',null);notice(err.message);}
 }
 function badge(text){return '<span class="pill '+(text==='Confirmed'||text==='Answered'?'good':'pending')+'">'+escape(text)+'</span>';}
 function bookingCard(b,desk=false){
   const [id,day,time]=b.slot.split('/'),p=product(id);
-  return '<article class="panel"><div class="row"><h3>'+escape(p.name)+'</h3>'+badge(b.status)+'</div><p>'+prettyDay(day)+' · '+time+' · '+b.guests+' guest'+(b.guests>1?'s':'')+'</p><small>'+escape(b.id)+(desk?' · '+escape(b.visitor):'')+'</small><details><summary>View demo bill</summary><dl class="detail-list"><div><dt>Guests × price</dt><dd>'+b.guests+' × '+money(b.total/b.guests)+'</dd></div><div><dt>Booking value</dt><dd>'+money(b.total)+'</dd></div><div><dt>Paid</dt><dd>'+money(0)+'</dd></div></dl></details></article>';
+  return '<article class="panel"><div class="row"><h3>'+escape(p.name)+'</h3>'+badge(b.status)+'</div><p>'+prettyDay(day)+' · '+time+' · '+b.guests+' guest'+(b.guests>1?'s':'')+'</p><small>'+escape(b.id)+(desk?' · '+escape(b.visitor):'')+'</small><details><summary>View demo bill</summary><dl class="detail-list"><div><dt>Guests × price</dt><dd>'+b.guests+' × '+money(b.total/b.guests)+'</dd></div><div><dt>Booking value</dt><dd>'+money(b.total)+'</dd></div>'+(b.discount?'<div><dt>Coupon '+escape(b.coupon)+'</dt><dd>−'+money(b.discount)+'</dd></div><div><dt>Amount due</dt><dd>'+money(b.total-b.discount)+'</dd></div>':'')+'<div><dt>Paid</dt><dd>'+money(0)+'</dd></div></dl></details></article>';
 }
 function ticketCard(t,desk){
   return '<article class="ticket"><div class="row"><b>'+escape(product(t.product)?.name||'General enquiry')+'</b>'+badge(t.status)+'</div><p>'+escape(t.question)+'</p><small>'+escape(t.context)+' · Owner: '+escape(t.assignee || 'Operator desk')+(desk?' · '+escape(t.visitor):'')+'</small>'+(t.reply?'<p><b>Operator reply</b><br>'+escape(t.reply)+'</p>':'')+(t.hold?'<p class="hint">Booking paused for operator review.</p>':'')+(desk && (t.status==='Open'||t.hold)?'<form class="stack response" data-id="'+t.id+'"><label class="field">Reply to traveller<textarea name="reply" maxlength="500" required>'+escape(t.reply)+'</textarea></label>'+(t.hold?'<label><input type="checkbox" name="clear"> Clear this booking check so the traveller can continue</label>':'')+'<button class="secondary">Send operator reply</button></form>':!desk && t.status==='Open'?'<p class="sub">Awaiting an operator reply. You can leave and return to My trips.</p>':'')+'</article>';
@@ -176,6 +200,7 @@ async function loadPage(remember=true){
   const seq=++generation;
   try{
     const state=await fetchState();if(seq!==generation)return;db=state;
+    if(seq===1){await loadCoupon();syncOffers();}
     const id=params().get('id');
     if(route()==='experience' && remember && product(id) && memory().product!==id){
       await action({action:'memory',product:id});
@@ -765,6 +790,12 @@ document.addEventListener('click',async e=>{
         break;
       }
       case 'chat':await openChat();break;
+      case 'chat-feedback':{
+        const helpful=b.dataset.helpful==='1';
+        const r=await action({action:'winback-feedback',helpful,vendor:activeVendor,product:chatProduct()?.id||''});
+        $('#chat-feedback').textContent=helpful?'Thanks for the feedback.':r.opted_in?'Sorry this chat didn’t help. We’ll follow up on WhatsApp with an offer.':'Sorry this chat didn’t help. Thanks for telling us.';
+        break;
+      }
       case 'close-chat':$('#chat').close();break;
       case 'refresh':await loadPage(false);break;
       case 'tab':operatorTab=b.dataset.tab;await loadPage(false);break;
@@ -781,7 +812,9 @@ document.addEventListener('submit',async e=>{
   const button=f.querySelector('button[type=submit],button');if(button)button.disabled=true;
   try{
     if(f.id==='booking'){
-      await action({action:'book',confirmed:true,weights:f.elements.namedItem('weights')?.value.split(',').map(Number),reference:bookingReference,slot:f.elements.namedItem('slot').value,guests:Number(f.elements.namedItem('guests').value),age:Number(f.elements.namedItem('age').value)});
+      const applied=coupon&&couponDiscount(Number(f.elements.namedItem('guests').value)*product(params().get('id')).price)>0?coupon.code:undefined;
+      await action({action:'book',coupon:applied,confirmed:true,weights:f.elements.namedItem('weights')?.value.split(',').map(Number),reference:bookingReference,slot:f.elements.namedItem('slot').value,guests:Number(f.elements.namedItem('guests').value),age:Number(f.elements.namedItem('age').value)});
+      if(applied){store('coupon-code',null);coupon=null;}
       location.hash='trips';notice('Demo booking confirmed. Your bill is ready.');
     }else if(f.matches('.response')){
       await action({action:'reply',id:f.dataset.id,clear:!!f.elements.namedItem('clear')?.checked,reply:f.elements.namedItem('reply').value});await loadPage(false);notice('Reply saved to the traveller’s enquiries.');
@@ -833,3 +866,16 @@ async function showChannelReplies(){
 setInterval(showChannelReplies,5000);
 
 document.addEventListener('visibilitychange',showChannelReplies);
+
+async function syncOffers(){
+  const box=$('#wa-offers');if(!box)return;
+  try{box.checked=(await action({action:'winback-status'})).opted_in;}catch{}
+}
+document.addEventListener('change',async e=>{
+  if(e.target.id!=='wa-offers')return;
+  try{
+    const r=await action({action:'winback-optin',opt_in:e.target.checked});
+    e.target.checked=r.opted_in;
+    notice(r.opted_in?'WhatsApp offers on. Reply STOP to any offer to turn them off.':'WhatsApp offers off.');
+  }catch(err){e.target.checked=false;notice(err.message);}
+});
