@@ -4,6 +4,8 @@ From this directory, run `python3 server.py` and open [the customer storefront](
 
 ## Render backend and Vercel frontend
 
+The `encore-46e36` Firebase deployment initializes three fictional vendor workspaces from `vendor_demo_queries.json`. Each account has its own answer library and sample follow-ups; existing records are preserved when initialization runs again. Render's free web service has temporary storage: changes and customer activity can be lost on restarts or deployments, after which the original sample data is recreated. Use persistent storage before relying on operational records.
+
 The Render web service runs the booking and enquiry API. Vercel publishes the storefront, accounts and operator dashboard. Its same-origin `/api/*` rewrite forwards authenticated requests and uploads to Render. Both customer chat and the operator desk use the same database.
 
 1. In Render, deploy the repository's `render.yaml` as a Blueprint, or create a Python web service with root directory `app`, build command `pip install -r requirements-firebase.txt`, start command `python server.py` and health check `/api/auth-config`. Use one instance. Attach a 1 GB disk at `/var/data`. The Blueprint selects Starter because Render requires paid compute for persistent disks. [Render disk requirements](https://render.com/docs/disks)

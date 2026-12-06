@@ -1,0 +1,256 @@
+{
+  "schema_version": 1,
+  "description": "Concept: fictional vendor answer libraries and unanswered enquiry scenarios.",
+  "instructions": [
+    "Import published queries into the vendor answer library. Match the vendor and service to the destination catalogue before importing. An empty product means the answer applies across this vendor.",
+    "Use unanswered examples as customer chat prompts. Route these to the named vendor for review and keep the customer question visible in the operator dashboard."
+  ],
+  "vendors": [
+    {
+      "id": "business-962d7c7196e1410f8de1bc3008dc8e21",
+      "name": "Vendor A",
+      "published_queries": [
+        {
+          "id": "01e5c69b-79d3-408b-9f73-fd721a91c9dd",
+          "product": "",
+          "question": "What happens if the weather changes?",
+          "variants": "What is the weather policy?",
+          "answer": "Flights cancel for wind above the safe limit or poor visibility; guests are offered another date or a refund.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "35501632-34a6-4098-8ef2-afb3da1ea834",
+          "product": "",
+          "question": "What is the largest group per slot?",
+          "variants": "How many guests can one slot accommodate?",
+          "answer": "Each slot can accommodate up to 8 guests. Availability depends on the date and slot.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "009ec8f8-0d7a-4d28-ab40-3b742924eb9e",
+          "product": "service-ddea9d525f1f414ca9fb06529f387be7",
+          "question": "How long does the activity take?",
+          "variants": "How much time should we allow?",
+          "answer": "Sunrise balloon flight takes 60 minutes.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "a2c61382-e8db-4529-9703-544a919bba6d",
+          "product": "service-ddea9d525f1f414ca9fb06529f387be7",
+          "question": "What is the minimum age for the sunrise balloon flight?",
+          "variants": "",
+          "answer": "The listed minimum age is 5 years.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "09e6ce75-0ebb-45ca-b5a9-b6d2766f50b6",
+          "product": "service-ddea9d525f1f414ca9fb06529f387be7",
+          "question": "What is the price per guest?",
+          "variants": "How much is one ticket?",
+          "answer": "Sunrise balloon flight is listed at ₹12,500 per guest.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "742bee90-7644-4d87-869a-4856ea3f2a55",
+          "product": "service-ddea9d525f1f414ca9fb06529f387be7",
+          "question": "What time is the sunrise balloon flight scheduled to leave?",
+          "variants": "",
+          "answer": "The listed departure is 6:30 AM, weather permitting.",
+          "kind": "query",
+          "active": 1
+        }
+      ],
+      "unanswered_examples": [
+        {
+          "product": "service-ddea9d525f1f414ca9fb06529f387be7",
+          "question": "Is transport back to the launch site included?",
+          "answer": null,
+          "owner": "Vendor A",
+          "expected_action": "operator_review"
+        },
+        {
+          "product": "service-ddea9d525f1f414ca9fb06529f387be7",
+          "question": "Where can family members watch the balloon launch?",
+          "answer": null,
+          "owner": "Vendor A",
+          "expected_action": "operator_review"
+        }
+      ]
+    },
+    {
+      "id": "business-dda5d03c0b0a4169ab105f75080afd66",
+      "name": "Vendor B",
+      "published_queries": [
+        {
+          "id": "cdbcd709-d454-4f89-95ab-61095fa90db3",
+          "product": "",
+          "question": "What happens if the weather changes?",
+          "variants": "What is the weather policy?",
+          "answer": "If the river rises or the flow is unsafe, the affected slots are cancelled and guests are offered a new slot or a refund.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "9642eb02-7600-4c15-8caa-f2948d187e75",
+          "product": "",
+          "question": "What is the largest group per slot?",
+          "variants": "How many guests can one slot accommodate?",
+          "answer": "Each slot can accommodate up to 12 guests. Availability depends on the date and slot.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "adef2eb2-0417-46b5-a997-1e2820184f85",
+          "product": "service-9f426985ef4b4146a41de6e4047f3ab7",
+          "question": "How long does the activity take?",
+          "variants": "How much time should we allow?",
+          "answer": "Rafting 26 km takes 5 hours.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "d92fdc21-7c85-48ac-a36a-97bc1e61b547",
+          "product": "service-9f426985ef4b4146a41de6e4047f3ab7",
+          "question": "How much longer is the 26 km rafting trip than the 16 km trip?",
+          "variants": "",
+          "answer": "Allow 5 hours for the 26 km trip and 3 hours for the 16 km trip. The longer trip takes 2 hours more.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "5a87c8a8-4fe3-4130-9707-cd0d610c4b0c",
+          "product": "service-9f426985ef4b4146a41de6e4047f3ab7",
+          "question": "What is the price per guest?",
+          "variants": "How much is one ticket?",
+          "answer": "Rafting 26 km is listed at ₹2,000 per guest.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "32b4a8f9-7df8-43d4-84b8-f6ed250ebbdb",
+          "product": "service-d5b27e34304c47669b58930b36a2b89d",
+          "question": "How long does the activity take?",
+          "variants": "How much time should we allow?",
+          "answer": "Rafting 16 km (Grade III) takes 3 hours.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "3e8dc4ed-ad34-48a0-bcfe-3ba45ac50996",
+          "product": "service-d5b27e34304c47669b58930b36a2b89d",
+          "question": "What grade is the 16 km rafting route?",
+          "variants": "",
+          "answer": "The 16 km route is listed as Grade III.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "268b69b9-ac67-4a5c-8201-b612e66ad420",
+          "product": "service-d5b27e34304c47669b58930b36a2b89d",
+          "question": "What is the price per guest?",
+          "variants": "How much is one ticket?",
+          "answer": "Rafting 16 km (Grade III) is listed at ₹1,200 per guest.",
+          "kind": "query",
+          "active": 1
+        }
+      ],
+      "unanswered_examples": [
+        {
+          "product": "service-d5b27e34304c47669b58930b36a2b89d",
+          "question": "Is there a dry place to leave a change of clothes?",
+          "answer": null,
+          "owner": "Vendor B",
+          "expected_action": "operator_review"
+        },
+        {
+          "product": "service-9f426985ef4b4146a41de6e4047f3ab7",
+          "question": "Where should our driver meet us after the 26 km trip?",
+          "answer": null,
+          "owner": "Vendor B",
+          "expected_action": "operator_review"
+        }
+      ]
+    },
+    {
+      "id": "business-53fdf063dd0f40099bb2c94f815d4a8d",
+      "name": "Vendor C",
+      "published_queries": [
+        {
+          "id": "63c53990-4c6a-4cd6-88a0-77d3049bf436",
+          "product": "",
+          "question": "What happens if the weather changes?",
+          "variants": "What is the weather policy?",
+          "answer": "Jumps are weather dependent. If clouds, wind or visibility are unsafe, guests move to the next available day or get a refund.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "db683d48-a551-4dcf-9c7d-96eb63e5477e",
+          "product": "",
+          "question": "What is the largest group per slot?",
+          "variants": "How many guests can one slot accommodate?",
+          "answer": "Each slot can accommodate up to 4 guests. Availability depends on the date and slot.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "fc5112ed-9eda-4a0e-853c-9e8bf648ff30",
+          "product": "service-7e7ba14cee7b4343bb4f2cfab03c025d",
+          "question": "How long does the activity take?",
+          "variants": "How much time should we allow?",
+          "answer": "Tandem skydive (10,000 ft) takes half day including briefing.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "45f13dec-f400-4efd-9c8f-e7101bd9a460",
+          "product": "service-7e7ba14cee7b4343bb4f2cfab03c025d",
+          "question": "What altitude is the tandem jump listed at?",
+          "variants": "",
+          "answer": "The tandem skydive is listed at 10,000 feet.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "2b1d5c70-e9f0-4d35-8588-fff53ccd5551",
+          "product": "service-7e7ba14cee7b4343bb4f2cfab03c025d",
+          "question": "What is the minimum age for the tandem jump?",
+          "variants": "",
+          "answer": "The listed minimum age for the tandem skydive is 18 years.",
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "id": "d3ace73e-58b4-4b61-a0f6-a694147ae64b",
+          "product": "service-7e7ba14cee7b4343bb4f2cfab03c025d",
+          "question": "What is the price per guest?",
+          "variants": "How much is one ticket?",
+          "answer": "Tandem skydive (10,000 ft) is listed at ₹26,000 per guest.",
+          "kind": "query",
+          "active": 1
+        }
+      ],
+      "unanswered_examples": [
+        {
+          "product": "service-7e7ba14cee7b4343bb4f2cfab03c025d",
+          "question": "Can a friend watch my tandem landing from the ground?",
+          "answer": null,
+          "owner": "Vendor C",
+          "expected_action": "operator_review"
+        },
+        {
+          "product": "service-7e7ba14cee7b4343bb4f2cfab03c025d",
+          "question": "How do I collect photos after my jump?",
+          "answer": null,
+          "owner": "Vendor C",
+          "expected_action": "operator_review"
+        }
+      ]
+    }
+  ]
+}

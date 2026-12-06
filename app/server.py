@@ -133,6 +133,13 @@ def initialize():
         operator_access.initialize(db)
         vendor_desk.initialize(db)
         workspace_services.initialize(db)
+        if MODE == "firebase" and os.environ.get("FIREBASE_PROJECT_ID") == "encore-46e36":
+            import import_vendor_queries
+            import_vendor_queries.seed(db, {
+                "Vendor A": "ps6woYr34ZedwdJljMPvumlzi5L2",
+                "Vendor B": "UrU9tXQjQxXdvgMXeKPEPRs28qe2",
+                "Vendor C": "KOteem4s6GVYej0i3aVrAAFOPNW2",
+            })
         for p in CATALOG:
             for offset in range(4):
                 day = str(date.today() + timedelta(days=offset + 1))
