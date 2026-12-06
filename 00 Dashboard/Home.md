@@ -1,6 +1,6 @@
 # Encore project dashboard
 
-**Updated 5 December 2026.** The Encore storefront and operator desk are available locally. The bet card submission and final PPT instructions are pending.
+**Updated 6 December 2026.** The Encore storefront and operator desk are available locally. The bet card submission and final PPT instructions are pending.
 
 ## Start here
 - [Encore storefront, operator desk and demo walkthrough](../app/README.md)
@@ -22,9 +22,21 @@
 | Customer discovery | Browse 15 fictional experiences in five destinations. Open Encore Guide from the navigation, select a vendor card, and continue the same conversation from an experience page or the full-page chat. |
 | Operator AI Desk | Save an approved answer, see which customer questions reached a human, and reply to an individual enquiry with its trip context. The reply appears in the customer's conversation and My trips. |
 | Seats and booking | Check a departure against shared inventory, apply its age rule, confirm a fictional booking and view the bill. The operator seat dashboard focuses on one primary experience per workspace. |
-| Accounts and notifications | Signup requires hosted Firebase with verified email and phone. The local emulator preview displays an account-unavailable screen. Hosted signup and vendor activation await live verification. Signed WhatsApp enquiries, vendor answers, operator replies and delivery tracking passed local provider simulations. A mobile browser check verified the question-sharing popup on first and repeat vendor switches. |
+| Accounts and notifications | Signup requires hosted Firebase with verified email and phone. The Firebase emulator supports local fictional account signup and vendor onboarding without email/SMS verification. Hosted signup and vendor activation await live verification. Signed WhatsApp enquiries, vendor answers, operator replies and delivery tracking passed local provider simulations. A mobile browser check verified the question-sharing popup on first and repeat vendor switches. |
 
 [Open the guest storefront](http://127.0.0.1:8787/) · [Open Encore Guide](http://127.0.0.1:8787/#guide) · [Open AI Desk](http://127.0.0.1:8787/business.html)
+
+## Vendor onboarding update
+
+Business-only onboarding now opens Workspace with a skippable first-service empty state. Vendors can manage multiple spots, single adventures/variants and multi-activity packages; upload private documents and public media; and edit/filter/duplicate/pause/soft-delete services. Additive migrations preserve existing data. Eleven backend tests and JavaScript syntax checks pass; the package editor was inspected at mobile width. [Setup, migration, validation and limits](../app/README.md#business-onboarding-and-multi-service-workspace). New services publish immediately and accept enquiries; full eligibility-aware checkout and generated departure inventory remain unfinished.
+
+## Latest verification and repository status
+
+On 6 December, all 11 workspace backend tests passed. Live browser checks confirmed that Dashboard loads, Workspace displays the saved service, and Edit opens with persisted details; no console errors were reported. Dashboard layouts were checked at 390px and 1024px without horizontal page overflow. These checks do not establish that chatbot replies currently work; the user reported that chat is not working, and a fresh end-to-end chat check remains open.
+
+The customer adventure shortcuts (`nav#shortcuts`) are absent from business and account pages. On the storefront they appear only after sign-in. The vendor sidebar remains available, with a collapsed menu on phones. Cards and actions have distinct surfaces, and editors protect unsaved changes and lock controls during saving.
+
+Implementation commit [`ba6fe97`](https://github.com/RAMBO-LC/JAMMIE-UPSTART/commit/ba6fe97) was pushed to `main` using `kramcode08`. GitHub confirmed existing write access; no collaborator permissions were changed. Local vendor databases and backups were excluded.
 
 ## Next work
 

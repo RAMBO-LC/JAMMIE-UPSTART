@@ -1,6 +1,7 @@
 """Per-business answer libraries for the local demo."""
 from datetime import datetime, timezone, timedelta
 import re
+import json
 import uuid
 import vendor_assistant
 
@@ -33,16 +34,26 @@ def queue_reply(db,ref,vendor,visitor,channel,reply):
                    SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM reply_routes WHERE vendor=? AND channel=?)""",
                    (ref,vendor,visitor,channel,reply,vendor,channel))
 
-def owner(product):
-    if product in MOCK_OWNERS: return MOCK_OWNERS[product]
+def vendors(db):
+    return dict(VENDORS, **{r["id"]: r["name"] for r in db.execute("SELECT id,name FROM businesses")})
+
+
+def owner(product, db=None):
+    if product in MOCK_OWNERS:
+        return MOCK_OWNERS[product]
+    if db is not None:
+        service = db.execute("SELECT vendor FROM vendor_services WHERE id=?", (product,)).fetchone()
+        if service: return service["vendor"]
+        row = db.execute("SELECT vendor FROM business_listings WHERE id=?", (product,)).fetchone()
+        if row: return row["vendor"]
     return "ridge" if product in RIDGE else "okghumo"
 
-def owns_ticket(vendor, ticket):
-    if vendor not in VENDORS:
+def owns_ticket(vendor, ticket, db):
+    if vendor not in vendors(db):
         return False
     if ticket["product"]:
-        return owner(ticket["product"]) == vendor
-    return ticket["context"].startswith(VENDORS[vendor] + " · ")
+        return owner(ticket["product"], db) == vendor
+    return ticket["context"].startswith(vendors(db)[vendor] + " · ")
 
 def initialize(db):
     db.executescript("""
@@ -150,7 +161,8 @@ def enquiry_context(db, data, products):
 def evidence(db,data,products,clean):
     question=clean(data.get("question"))
     vendor=data.get("vendor")
-    if vendor not in VENDORS: raise ValueError("Select a business.")
+    all_vendors = vendors(db)
+    if vendor not in all_vendors: raise ValueError("Select a business.")
     scope=data.get("product","")
     matches_for_scope=[dict(r) for r in db.execute("SELECT * FROM answers WHERE vendor=? AND active=1 AND product IN ('',?)",(vendor,scope)) if matches(r,question)]
     specific=[r for r in matches_for_scope if r["product"]==scope] or matches_for_scope
@@ -159,17 +171,30 @@ def evidence(db,data,products,clean):
         return vendor_assistant.decision("other","Conflicting catalogue and published answer"),{},{}
     if re.search(REVIEW_PATTERN,question,re.I):
         data=dict(data,operator_review=True)
-    return vendor_assistant.evaluate(db,data,products,VENDORS,owner,specific[0] if len(specific)==1 else None,enabled)
+    return vendor_assistant.evaluate(db,data,products,all_vendors,lambda item: owner(item, db),specific[0] if len(specific)==1 else None,enabled)
 
 
 def handle(db,data,products,clean,candidate=None,model_attempted=False):
     vendor=data.get("vendor")
-    if vendor not in VENDORS: raise ValueError("Select a business.")
+    if vendor not in vendors(db): raise ValueError("Select a business.")
     scope=data.get("product","")
-    if scope and (scope not in products or owner(scope)!=vendor): raise ValueError("Select an experience offered by this business.")
+    if scope and (scope not in products or owner(scope, db)!=vendor): raise ValueError("Select an experience offered by this business.")
     rows=[dict(r) for r in db.execute("SELECT * FROM answers WHERE vendor=? ORDER BY rowid DESC",(vendor,))]
     action=data["action"]
     settings=dict(db.execute("SELECT * FROM desk_settings WHERE vendor=?", (vendor,)).fetchone())
+    if action == "vendor-listing":
+        listing = db.execute("SELECT details FROM business_listings WHERE id=? AND vendor=?", (scope, vendor)).fetchone()
+        if not listing:
+            raise ValueError("Select your registered business listing.")
+        price = data.get("price")
+        if type(price) is not int or not 0 <= price <= 1000000:
+            raise ValueError("Enter a price between 0 and 1000000 INR.")
+        details = json.loads(listing["details"])
+        for key, limit in [("name", 100), ("city", 80), ("duration", 60), ("description", 500)]:
+            details[key] = clean(data.get(key), limit)
+        details["price"] = price
+        db.execute("UPDATE business_listings SET details=? WHERE id=? AND vendor=?", (json.dumps(details), scope, vendor))
+        return {"ok":True}
     if action == "vendor-turn":
         outcome=data.get("outcome")
         if outcome not in ("contact","answered","pending"):
@@ -237,10 +262,10 @@ def handle(db,data,products,clean,candidate=None,model_attempted=False):
         for item in asked:
             match = published_match(rows,item["product"],item["question"])
             item["individual"] = bool(re.search(REVIEW_PATTERN,item["question"],re.I)) or bool(db.execute(
-                "SELECT 1 FROM tickets WHERE question=? AND product=? AND context LIKE ? AND reason LIKE 'Individual operator decision%' LIMIT 1",
-                (item["question"],item["product"],VENDORS[vendor]+" · %")).fetchone())
+                "SELECT 1 FROM tickets WHERE question=? AND product=? AND substr(context,1,length(?))=? AND reason LIKE 'Individual operator decision%' LIMIT 1",
+                (item["question"],item["product"],vendors(db)[vendor]+" · ",vendors(db)[vendor]+" · ")).fetchone())
             item["answer_id"] = match["id"] if match and not item["individual"] else None
-        tickets=[dict(r) for r in db.execute("SELECT * FROM tickets ORDER BY rowid DESC") if owns_ticket(vendor,r)]
+        tickets=[dict(r) for r in db.execute("SELECT * FROM tickets ORDER BY rowid DESC") if owns_ticket(vendor,r,db)]
         exchanges=[dict(r) for r in db.execute("SELECT * FROM exchanges WHERE vendor=? ORDER BY id DESC",(vendor,))]
         # Library counters include legacy enquiries that predate visitor-level exchanges.
         usage = dict(db.execute("""
@@ -265,7 +290,7 @@ def handle(db,data,products,clean,candidate=None,model_attempted=False):
             WHERE t.vendor=? AND t.outcome!='contact'
             ORDER BY created DESC, ref DESC
         """,(vendor,vendor))]
-        return dict(ideas=question_ideas(products,scope,rows,asked) if settings["suggestions"] else [], channels=[r[0] for r in db.execute("SELECT channel FROM reply_routes WHERE vendor=?",(vendor,))], outbox=[dict(r) for r in db.execute("SELECT o.*, j.status AS delivery_status FROM reply_outbox o LEFT JOIN wa_jobs j ON j.ticket=o.ticket AND o.channel='WhatsApp' WHERE o.vendor=? ORDER BY o.rowid DESC",(vendor,))], report=report,usage=usage,settings=settings,exchanges=exchanges,profile=profiles(db)[vendor],answers=rows,asked=asked,tickets=tickets,products=[p for p in products.values() if owner(p["id"])==vendor])
+        return dict(editable_listing=bool(db.execute("SELECT 1 FROM business_listings WHERE id=? AND vendor=?", (scope, vendor)).fetchone()), ideas=question_ideas(products,scope,rows,asked) if settings["suggestions"] else [], channels=[r[0] for r in db.execute("SELECT channel FROM reply_routes WHERE vendor=?",(vendor,))], outbox=[dict(r) for r in db.execute("SELECT o.*, j.status AS delivery_status FROM reply_outbox o LEFT JOIN wa_jobs j ON j.ticket=o.ticket AND o.channel='WhatsApp' WHERE o.vendor=? ORDER BY o.rowid DESC",(vendor,))], report=report,usage=usage,settings=settings,exchanges=exchanges,profile=profiles(db)[vendor],answers=rows,asked=asked,tickets=tickets,products=[p for p in products.values() if owner(p["id"], db)==vendor])
     if action=="vendor-publish":
         item=next((r for r in rows if r["id"]==data.get("id")),None)
         if not item or type(data.get("enabled")) is not bool:
@@ -302,7 +327,7 @@ def handle(db,data,products,clean,candidate=None,model_attempted=False):
                 db.execute(f"UPDATE vendor_memory SET {assignments} WHERE visitor=? AND vendor=?",
                            (*values.values(),data["visitor"],vendor))
         match=None if decision["escalate"] else {"answer":decision["answer"]}
-        reply = None if match else f"I’ve sent your question to {settings['handoff_owner']} at {VENDORS[vendor]}. The operator will follow up by the end of today (India time). You can track the enquiry in My trips."
+        reply = None if match else f"I’ve sent your question to {settings['handoff_owner']} at {vendors(db)[vendor]}. The operator will follow up by the end of today (India time). You can track the enquiry in My trips."
         if reply and handoff_note:
             reply = handoff_note + " " + reply
         event=db.execute("INSERT INTO exchanges(vendor,product,visitor,question,answer,handoff_reply) VALUES(?,?,?,?,?,?)",
@@ -324,7 +349,7 @@ def handle(db,data,products,clean,candidate=None,model_attempted=False):
             channel = data.get("channel")
             if channel not in CHANNELS or not db.execute("SELECT 1 FROM reply_routes WHERE vendor=? AND channel=?", (vendor,channel)).fetchone():
                 channel = "My trips"
-            context = VENDORS[vendor]+" · "+(clean(data["trip"],260) if data.get("trip") else "General enquiry")
+            context = vendors(db)[vendor]+" · "+(clean(data["trip"],260) if data.get("trip") else "General enquiry")
             ticket_id=str(uuid.uuid4())
             db.execute("INSERT INTO tickets(id,visitor,product,question,context,query_ref,assignee,channel,reason,hold) VALUES(?,?,?,?,?,?,?,?,?,?)",
                        (ticket_id,data["visitor"],scope,question,context,ref,settings["handoff_owner"],channel,reason,int(bool(scope and restricted and not re.fullmatch(r"(call me|speak to (a |an )?(human|operator)|human agent)[.!? ]*",question,re.I)))))

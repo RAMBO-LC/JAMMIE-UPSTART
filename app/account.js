@@ -4,7 +4,7 @@
   const status = el('status');
   const params = new URLSearchParams(location.search);
   const vendor = params.get('role') === 'vendor' || params.get('next')?.startsWith('/business.html');
-  let next = new URL(vendor ? '/business.html' : '/', location.origin);
+  let next = new URL(vendor ? '/business.html#ai/controls' : '/', location.origin);
   try { if (params.get('next')) next = new URL(params.get('next'), location.origin); } catch { /* Use the role destination. */ }
   el(vendor ? 'vendor-account' : 'customer-account').setAttribute('aria-current','page');
   if (vendor) el('continue').textContent = 'Open my dashboard';
@@ -29,12 +29,9 @@
   }
   const credentialForm = el('credentials');
   const password = credentialForm.elements.password;
-  if (config.emulator) {
-    const invite = el('vendor-step').elements.invite;
-    invite.closest('label').hidden = true;
-    invite.required = false;
-    el('vendor-step').querySelector('button').textContent = 'Open OkGhumo workspace';
-  }
+  const businessIntro = el('business-step').querySelector('p').textContent;
+  let formUid;
+  let canRegister = false;
   let workspace, lookupUid, lookupError = false;
   async function checkWorkspace(user) {
     lookupUid = user.uid;
@@ -43,7 +40,7 @@
       const response = await window.aidexFetch('/api/workspace');
       if (!response.ok) throw Error();
       const result = await response.json();
-      if (auth.currentUser?.uid === user.uid) workspace = result.vendor;
+      if (auth.currentUser?.uid === user.uid) { workspace = result.vendor; canRegister = result.can_register; }
     } catch {
       if (auth.currentUser?.uid === user.uid) lookupError = true;
     }
@@ -51,7 +48,13 @@
   }
   function render() {
     const user = auth.currentUser;
-    for (const id of ['credentials','email-step','phone-step','code-step','vendor-step','workspace-retry','continue']) el(id).hidden = true;
+    if (formUid !== user?.uid) {
+      el('business-step').reset(); el('vendor-step').reset();
+      el('business-step').querySelector('p').textContent = businessIntro;
+      formUid = user?.uid;
+    }
+    if (lookupUid && lookupUid !== user?.uid) { workspace = undefined; lookupUid = undefined; lookupError = false; canRegister = false; }
+    for (const id of ['credentials','email-step','phone-step','code-step','vendor-step','business-step','workspace-retry','continue']) el(id).hidden = true;
     el('signout').hidden = !user;
     el('auth-mode').hidden = !!user;
     const step = !user ? 'credentials' : config.emulator ? 'continue' : !user.emailVerified ? 'email-step' : !user.phoneNumber ? (confirmation ? 'code-step' : 'phone-step') : 'continue';
@@ -59,7 +62,8 @@
       if (lookupUid !== user.uid) checkWorkspace(user);
       if (workspace === null) {
         el('title').textContent = 'Connect your business';
-        el('description').textContent = config.emulator ? 'Connect this local account to the fictional OkGhumo business.' : 'Enter the invitation issued to ' + user.email + ' for your listed business.';
+        el('description').textContent = 'Use your existing account to publish your business, or accept an invitation below.';
+        el('business-step').hidden = false;
         el('vendor-step').hidden = false;
         el('progress').textContent = 'Business access';
       } else {
@@ -70,6 +74,10 @@
       return;
     }
     el(step).hidden = false;
+    if (vendor && step === 'continue' && workspace && canRegister) {
+      el('business-step').hidden = false;
+      el('business-step').querySelector('p').textContent = 'You currently have access to a shared demo business. Publishing your own business replaces that dashboard assignment for your account. The shared business and its data stay intact.';
+    }
     el('progress').textContent = ({
       credentials: creating ? 'Step 1 of 3 · Account details' : 'Sign in',
       'email-step': 'Step 2 of 3 · Email verification',
@@ -175,14 +183,34 @@
   handle('change-phone','click',() => { confirmation = null; el('code-step').reset(); });
   async function activate() {
     const response = await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action:'activate-workspace',demo:!!config.emulator,invite:el('vendor-step').elements.invite.value.trim()})});
+      body:JSON.stringify({action:'activate-workspace',invite:el('vendor-step').elements.invite.value.trim()})});
     const result = await response.json();
     if (!response.ok) {status.textContent = result.error || 'Could not activate this workspace.';return;}
     workspace = result.vendor;
+    await checkWorkspace(auth.currentUser);
     el('vendor-step').reset();
   }
   handle('workspace-retry','click',()=>checkWorkspace(auth.currentUser));
   handle('vendor-step','submit',activate);
+  handle('business-step','submit',async () => {
+    const data = Object.fromEntries(new FormData(el('business-step')));
+    delete data.registration_files; delete data.safety_files;
+    const response = await window.aidexFetch('/api/action', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...data,action:'register-business'})});
+    const result = await response.json();
+    if (!response.ok) { status.textContent = result.error || 'Could not publish your business. Please retry.'; return; }
+    workspace = result.vendor;
+    for (const key of ['registration_files','safety_files']) {
+      for (const file of el('business-step').elements[key].files) {
+        if (file.size > 8*1024*1024) { status.textContent='Business registered. Upload documents under 8 MB from Workspace.'; location.assign('/business.html#ai/controls'); return; }
+        const content = await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(file);});
+        const upload=await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'workspace-upload',vendor:workspace,kind:'document',name:key+': '+file.name,mime:file.type,content})});
+        if(!upload.ok) {status.textContent='Business registered, but a document upload failed. Open Workspace to retry.';return;}
+      }
+    }
+    el('business-step').reset();
+    location.assign('/business.html#ai/controls');
+  });
   handle('signout','click',async () => {
     workspace = undefined; lookupUid = undefined;
     await sdk.signOut(auth);

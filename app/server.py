@@ -18,6 +18,7 @@ import vendor_desk
 import vendor_memes
 import vendor_assistant
 import operator_access
+import workspace_services
 
 ROOT = Path(__file__).resolve().parent
 
@@ -145,6 +146,7 @@ def initialize():
             content TEXT, PRIMARY KEY(visitor,vendor,id))""")
         operator_access.initialize(db)
         vendor_desk.initialize(db)
+        workspace_services.initialize(db)
         for p in CATALOG:
             for offset in range(4):
                 day = str(date.today() + timedelta(days=offset + 1))
@@ -153,13 +155,18 @@ def initialize():
                     sid = f"{p['id']}/{day}/{hour}"
                     db.execute("INSERT OR IGNORE INTO slots(id,product,day,time,capacity) VALUES(?,?,?,?,?)", (sid, p["id"], day, hour, [8, 4][i]))
 
+    db.close()
 
-def catalogue(db,vendor=None):
-    products=PRODUCT if vendor is None else {k:p for k,p in PRODUCT.items() if vendor_desk.owner(k)==vendor}
-    if not products: return {}
-    placeholders=",".join("?" for _ in products)
-    rules={r["product"]:dict(r) for r in db.execute(f"SELECT * FROM activity_rules WHERE product IN ({placeholders})",tuple(products))}
-    return {key:dict(p, **{k:v for k,v in rules.get(key,{}).items() if k!="product"}) for key,p in products.items()}
+def catalogue(db, vendor=None, include_hidden=True):
+    rules = {r["product"]: dict(r) for r in db.execute("SELECT * FROM activity_rules")}
+    products = dict(PRODUCT)
+    products.update({r["id"]: json.loads(r["details"]) for r in db.execute("SELECT id,details FROM business_listings")})
+    products.update(workspace_services.products(db, include_hidden=True))
+    if not include_hidden:
+        products = {k:p for k,p in products.items() if p.get("status","published")=="published" and not p.get("deleted")}
+    if vendor:
+        products = {k:p for k,p in products.items() if vendor_desk.owner(k, db)==vendor}
+    return {key: dict(p, **{k:v for k,v in rules.get(key,{}).items() if k != "product"}) for key,p in products.items()}
 
 
 def inventory(db):
@@ -173,7 +180,7 @@ def snapshot(db, visitor, desk):
     where, args = ("", ()) if desk else (" WHERE visitor=?", (visitor,))
     def rows(table):
         return [dict(r) for r in db.execute(f"SELECT * FROM {table}{where} ORDER BY rowid DESC", args)]
-    return dict(review_pattern=vendor_desk.REVIEW_PATTERN,reply_routes=[dict(r) for r in db.execute("SELECT * FROM reply_routes")],vendors=vendor_desk.VENDORS,profiles=vendor_desk.profiles(db),products=[dict(p,vendor=vendor_desk.owner(p["id"])) for p in catalogue(db).values()], slots=inventory(db), bookings=rows("bookings"), tickets=rows("tickets"), memories=rows("memory"))
+    return dict(review_pattern=vendor_desk.REVIEW_PATTERN,reply_routes=[dict(r) for r in db.execute("SELECT * FROM reply_routes")],vendors=vendor_desk.vendors(db),profiles=vendor_desk.profiles(db),products=[dict(p,vendor=vendor_desk.owner(p["id"], db)) for p in catalogue(db).values() if (p.get("status","published")=="published" and not p.get("deleted")) or any(b["slot"].split("/")[0]==p["id"] for b in rows("bookings"))], slots=inventory(db), bookings=rows("bookings"), tickets=rows("tickets"), memories=rows("memory"))
 
 
 def clean(value, limit=500):
@@ -185,7 +192,7 @@ def clean(value, limit=500):
 def change(db, data, visitor):
     action = data.get("action")
     product = data.get("product", "")
-    if product and product not in PRODUCT:
+    if product and product not in catalogue(db):
         raise ValueError("Select an experience from the catalogue.")
     if action == "book":
         ref = clean(data.get("reference"), 60)
@@ -202,8 +209,12 @@ def change(db, data, visitor):
         if held:
             raise ValueError("The operator must clear your pending booking check for this experience.")
         p = catalogue(db)[slot["product"]]
-        if data.get("confirmed") is not True:
+        if p.get("mock") and data.get("confirmed") is not True:
             raise ValueError("Confirm the mock booking on the review form.")
+        if p.get('status','published')!='published' or p.get('deleted'):
+            raise ValueError('This service is not currently available.')
+        if p.get('service_details') and not p['service_details'].get('legacy'):
+            raise ValueError('Ask this vendor to review variant eligibility and package terms before booking. Online confirmation for these services is not enabled yet.')
         if "weight_range" in p:
             weights=data.get("weights")
             low,high=p["weight_range"]
@@ -212,8 +223,9 @@ def change(db, data, visitor):
         if age < p["age"]:
             raise ValueError(f"The minimum guest age for this demo experience is {p['age']}.")
         db.execute("INSERT INTO bookings VALUES(?,?,?,?,?,?,?)", (ref, visitor, slot["id"], size, age, size*p["price"], "Confirmed"))
+        db.execute('INSERT INTO booking_snapshots VALUES(?,?)', (ref,json.dumps(dict(product=p,total=size*p['price'],guests=size))))
     elif action == "question":
-        routed_vendor = vendor_desk.owner(product) if product else next((key for key,name in vendor_desk.VENDORS.items() if data.get("context","").startswith(name+" · ")), "")
+        routed_vendor = vendor_desk.owner(product, db) if product else next((key for key,name in vendor_desk.vendors(db).items() if data.get("context","").startswith(name+" · ")), "")
         ref = data.get("query_ref")
         if ref:
             ref = clean(ref,60)
@@ -229,7 +241,7 @@ def change(db, data, visitor):
         assign_latest_ticket(db,routed_vendor)
     elif action == "reply":
         ticket = db.execute("SELECT * FROM tickets WHERE id=?", (data.get("id"),)).fetchone()
-        if not ticket or ("vendor" in data and not vendor_desk.owns_ticket(data["vendor"], ticket)):
+        if not ticket or ("vendor" in data and not vendor_desk.owns_ticket(data["vendor"], ticket, db)):
             raise ValueError("Choose an enquiry from this business.")
         reply = clean(data.get("reply"))
         if ticket["status"] == "Answered" and not ticket["hold"]:
@@ -243,13 +255,13 @@ def change(db, data, visitor):
         if not t["hold"]:
             db.execute("INSERT OR IGNORE INTO resolutions(ticket,visitor) VALUES(?,?)",(t["id"],t["visitor"]))
         if not t["hold"] and t["channel"] in vendor_desk.CHANNELS:
-            vendor = next((v for v in vendor_desk.VENDORS if vendor_desk.owns_ticket(v,t)), None)
+            vendor = next((v for v in vendor_desk.vendors(db) if vendor_desk.owns_ticket(v,t,db)), None)
             vendor_desk.queue_reply(db,t["id"],vendor,t["visitor"],t["channel"],t["reply"])
             if t["channel"]=="WhatsApp" and vendor:
                 db.execute("""INSERT OR IGNORE INTO wa_jobs(ticket,recipient,business,context,question,reply,service_until)
                     SELECT ticket,recipient,?,?,?,?,service_until FROM wa_recipients WHERE ticket=? AND EXISTS
                     (SELECT 1 FROM reply_routes WHERE vendor=? AND channel='WhatsApp')""",
-                    (vendor_desk.VENDORS[vendor],t["context"],t["question"],t["reply"],t["id"],vendor))
+                    (vendor_desk.vendors(db)[vendor],t["context"],t["question"],t["reply"],t["id"],vendor))
     elif action == "memory":
         db.execute("INSERT OR IGNORE INTO memory(visitor) VALUES(?)",(visitor,))
         if "preference" in data:
@@ -261,12 +273,12 @@ def change(db, data, visitor):
     elif action == "slot-sales":
         enabled = data.get("enabled")
         slot = next((s for s in inventory(db) if s["id"] == data.get("slot")),None)
-        if type(enabled) is not bool or not slot or slot["cancelled"] or vendor_desk.owner(slot["product"]) != data.get("vendor"):
+        if type(enabled) is not bool or not slot or slot["cancelled"] or vendor_desk.owner(slot["product"], db) != data.get("vendor"):
             raise ValueError("Choose a scheduled departure for this business.")
         db.execute("UPDATE slots SET paused=? WHERE id=?", (not enabled,slot["id"]))
     elif action == "set-capacity":
         slot = next((s for s in inventory(db) if s["id"] == data.get("slot")), None)
-        if not slot or slot["cancelled"] or vendor_desk.owner(slot["product"]) != data.get("vendor"):
+        if not slot or slot["cancelled"] or vendor_desk.owner(slot["product"], db) != data.get("vendor"):
             raise ValueError("Choose an open departure for this business.")
         capacity = data.get("capacity")
         booked = slot["capacity"] - slot["remaining"]
@@ -281,13 +293,13 @@ def change(db, data, visitor):
         sid = data.get("slot")
         slot = db.execute("SELECT * FROM slots WHERE id=? AND cancelled=0",(sid,)).fetchone()
         if not slot: raise ValueError("This departure is already closed.")
-        if "vendor" in data and vendor_desk.owner(slot["product"]) != data["vendor"]:
+        if "vendor" in data and vendor_desk.owner(slot["product"], db) != data["vendor"]:
             raise ValueError("Choose a departure from this business.")
         db.execute("UPDATE slots SET cancelled=1 WHERE id=?",(sid,))
         for b in db.execute("SELECT * FROM bookings WHERE slot=? AND status='Confirmed'",(sid,)).fetchall():
             db.execute("UPDATE bookings SET status='Cancelled by operator' WHERE id=?",(b["id"],))
             db.execute("INSERT INTO tickets(id,visitor,product,question,context) VALUES(?,?,?,?,?)",(str(uuid.uuid4()),b["visitor"],slot["product"],"My departure was cancelled. What alternatives can you offer?", f"Booking {b['id']} · {slot['day']} {slot['time']} · {b['guests']} guests"))
-            assign_latest_ticket(db,vendor_desk.owner(slot["product"]))
+            assign_latest_ticket(db,vendor_desk.owner(slot["product"], db))
     else:
         raise ValueError("Unknown action.")
 
@@ -310,7 +322,7 @@ def infer_vendor_reply(db, data):
 
 def receive_whatsapp_text(db, message, secret):
     vendor = os.environ.get("WHATSAPP_INBOUND_VENDOR")
-    if os.environ.get("AIDEX_WHATSAPP_ENABLED") != "1" or vendor not in vendor_desk.VENDORS:
+    if os.environ.get("AIDEX_WHATSAPP_ENABLED") != "1" or vendor not in vendor_desk.vendors(db):
         return
     if not db.execute("SELECT 1 FROM reply_routes WHERE vendor=? AND channel='WhatsApp'", (vendor,)).fetchone():
         return
@@ -330,7 +342,7 @@ def receive_whatsapp_text(db, message, secret):
         return
     deadline = min(now, received) + 86400
     visitor = "WA-" + hmac.new(secret.encode(), recipient.encode(), hashlib.sha256).hexdigest()[:40]
-    business = vendor_desk.VENDORS[vendor]
+    business = vendor_desk.vendors(db)[vendor]
     data={"action":"vendor-answer","vendor":vendor,"visitor":visitor,"question":content,"channel":"WhatsApp","trip":"WhatsApp enquiry"}
     candidate, model_attempted = infer_vendor_reply(db,data) if len(content)<=500 else (None, False)
     if not db.execute("INSERT OR IGNORE INTO wa_inbound VALUES(?)",(message_id,)).rowcount:
@@ -359,6 +371,8 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if MODE == "firebase":
             path = urlparse(self.path).path
+            if path.startswith("/api/media/") and self.command == "GET":
+                return True
             if not path.startswith("/api/") or (path == "/api/auth-config" and self.command == "GET"):
                 return True
             scheme, _, token = self.headers.get("Authorization", "").partition(" ")
@@ -410,7 +424,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type",content_type)
         self.send_header("Content-Length",str(len(body)))
-        self.send_header("Cache-Control","no-store" if content_type.startswith("application/json") else "no-cache")
+        self.send_header("Cache-Control","no-store" if content_type.startswith("application/json") or self.path.startswith("/api/document/") else "no-cache")
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","same-origin")
         self.send_header("X-Frame-Options","DENY")
@@ -482,13 +496,24 @@ class Handler(BaseHTTPRequestHandler):
             self.whatsapp_webhook();return
         if not self.trusted_request(): return
         url = urlparse(self.path)
+        if url.path.startswith("/api/media/") or url.path.startswith("/api/document/"):
+            with connection() as db:
+                f = db.execute("SELECT * FROM vendor_files WHERE id=?", (url.path.split('/')[-1],)).fetchone()
+                if not f or (f['kind']=='document' and self.operator_workspace(db)!=f['vendor']):
+                    self.send_error(404);return
+                if url.path.startswith('/api/media/') and f['kind']!='media':
+                    self.send_error(404);return
+                self.send_content(200,f['mime'],f['content'])
+            return
         if url.path == "/api/auth-config":
             self.api(200,AUTH_CONFIG);return
         if url.path == "/api/workspace":
             with connection() as db:
                 vendor = self.operator_workspace(db)
-                self.api(200,{"vendor":vendor if vendor in vendor_desk.VENDORS else None,
-                    "name":vendor_desk.VENDORS.get(vendor), "experience":vendor_desk.PRIMARY.get(vendor)})
+                can_register = MODE == "firebase" and not self.claims.get("operator_vendor") and not db.execute(
+                    "SELECT 1 FROM businesses WHERE owner_uid=?", (self.claims["uid"],)).fetchone()
+                self.api(200,{"can_register":bool(can_register), "vendor":vendor if vendor in vendor_desk.vendors(db) else None,
+                    "name":vendor_desk.vendors(db).get(vendor), "experience":vendor_desk.PRIMARY.get(vendor) or next((p["id"] for p in catalogue(db).values() if vendor_desk.owner(p["id"], db) == vendor), None)})
             return
         if url.path == "/api/state":
             q = parse_qs(url.query)
@@ -523,7 +548,7 @@ class Handler(BaseHTTPRequestHandler):
         if meme and int(meme[1]) < len(vendor_memes.CAPTIONS):
             self.send_content(200,"image/gif",vendor_memes.render(int(meme[1])))
             return
-        if path not in {"index.html","app.js","style.css","business.html","business.js","business.css","category-nav.css","auth.js","account.html","account.js"} and not re.fullmatch(r"assets/[a-z0-9-]+\.(avif|webp|png)",path):
+        if path not in {"index.html","app.js","style.css","business.html","business.js","business.css","workspace.js","workspace.css","category-nav.css","auth.js","account.html","account.js"} and not re.fullmatch(r"assets/[a-z0-9-]+\.(avif|webp|png)",path):
             self.send_error(404);return
         file = ROOT / path
         if not file.is_file(): self.send_error(404);return
@@ -540,28 +565,32 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.headers.get_content_type() != "application/json": raise ValueError("Expected a JSON request.")
             length=int(self.headers.get("Content-Length","0"))
-            if not 0<length<=8192: raise ValueError("Invalid request size.")
+            if not 0<length<=12*1024*1024: raise ValueError("Invalid request size.")
             data=json.loads(self.rfile.read(length))
             if not isinstance(data,dict): raise ValueError("Expected an action object.")
             visitor=self.visitor_id(data.get("visitor"))
             if MODE != "demo":
+                if data.get("action") == "register-business" and MODE == "firebase":
+                    with connection() as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        vendor = operator_access.register(db, self.claims, data, CATALOG, clean)
+                    self.api(200, {"vendor": vendor});return
                 if data.get("action") == "activate-workspace" and MODE == "firebase":
                     with connection() as db:
                         db.execute("BEGIN IMMEDIATE")
-                        if data.get("demo") is True and AUTH_CONFIG["emulator"]:
-                            code = operator_access.issue(db,"okghumo",self.claims["email"])
-                        else:
-                            code = clean(data.get("invite"),128)
+                        code = clean(data.get("invite"),128)
                         vendor = operator_access.activate(db,self.claims,code)
                     self.api(200,{"vendor":vendor});return
                 if data.get("action") not in PUBLIC_ACTIONS:
                     with connection() as db:
                         vendor = self.operator_workspace(db)
-                    if vendor not in vendor_desk.VENDORS or data.get("vendor") != vendor:
+                    if vendor not in vendor_desk.vendors(db) or data.get("vendor") != vendor:
                         self.api(403,{"error":"Operator access to this business is required."});return
                 if visitor is None:
                     self.api(403,{"error":"A traveller session is required."});return
             data["_wa_recipient"]=self.whatsapp_recipient()
+            if MODE == "demo" and str(data.get("action", "")).startswith("workspace-") and visitor is None:
+                visitor = "demo-operator"
             data["visitor"]=visitor=clean(visitor,60)
             if data.get("action") == "encore-discover":
                 self.api(200, discover_activity(clean(data.get("question"))))
@@ -572,11 +601,13 @@ class Handler(BaseHTTPRequestHandler):
                     candidate, model_attempted = infer_vendor_reply(db,data)
             with connection() as db:
                 db.execute("BEGIN IMMEDIATE")
-                if data.get("action")=="thread-history":
+                if str(data.get("action","")).startswith("workspace-"):
+                    result=workspace_services.handle(db,data["vendor"],data)
+                elif data.get("action")=="thread-history":
                     result={"messages":[dict(row) for row in db.execute("SELECT vendor,product,content FROM guest_messages WHERE visitor=? ORDER BY rowid",(visitor,))]}
                 elif data.get("action")=="clear-chat-memory":
                     vendor=data.get("vendor")
-                    if vendor != "" and vendor not in vendor_desk.VENDORS:
+                    if vendor != "" and vendor not in vendor_desk.vendors(db):
                         raise ValueError("Choose a conversation.")
                     db.execute("DELETE FROM guest_messages WHERE visitor=? AND vendor=?",(visitor,vendor))
                     if vendor:
@@ -586,7 +617,7 @@ class Handler(BaseHTTPRequestHandler):
                     result={"ok":True}
                 elif data.get("action")=="vendor-preference":
                     vendor=data.get("vendor")
-                    if vendor not in vendor_desk.VENDORS: raise ValueError("Select a vendor.")
+                    if vendor not in vendor_desk.vendors(db): raise ValueError("Select a vendor.")
                     if "preference" in data:
                         pref=clean(data["preference"],250)
                         db.execute("""INSERT INTO vendor_memory(visitor,vendor,preference) VALUES(?,?,?)
@@ -597,7 +628,7 @@ class Handler(BaseHTTPRequestHandler):
                     vendor=data.get("vendor","")
                     product=data.get("product","")
                     msg=data.get("message",{})
-                    if (vendor and vendor not in vendor_desk.VENDORS) or (product and (product not in PRODUCT or vendor_desk.owner(product)!=vendor)):
+                    if (vendor and vendor not in vendor_desk.vendors(db)) or (product and (product not in catalogue(db) or vendor_desk.owner(product, db)!=vendor)):
                         raise ValueError("Unknown conversation.")
                     if not isinstance(msg,dict) or msg.get("who") not in ("me","desk"):
                         raise ValueError("Invalid message.")
@@ -605,14 +636,15 @@ class Handler(BaseHTTPRequestHandler):
                     clean(msg.get("text"),3000)
                     clean(msg.get("sender"),80)
                     offers=msg.get("offers",[])
-                    if not isinstance(offers,list) or any(not isinstance(i,str) or i not in PRODUCT for i in offers):
+                    if not isinstance(offers,list) or any(not isinstance(i,str) or i not in catalogue(db) for i in offers):
                         raise ValueError("Invalid experience card.")
                     db.execute("INSERT OR IGNORE INTO guest_messages VALUES(?,?,?,?,?)",(visitor,vendor,key,product,json.dumps(msg)))
                     result={"ok":True}
-                elif data.get("action") in {"vendor-turn","vendor-desk","vendor-answer","vendor-save","vendor-profile","vendor-rules","vendor-routing","vendor-channel","vendor-switch","vendor-publish"}:
-                    result=vendor_desk.handle(db,data,catalogue(db,data.get("vendor","")),clean,candidate,model_attempted)
+                elif data.get("action") in {"vendor-listing","vendor-turn","vendor-desk","vendor-answer","vendor-save","vendor-profile","vendor-rules","vendor-routing","vendor-channel","vendor-switch","vendor-publish"}:
+                    scoped = catalogue(db, data.get("vendor")) if data["action"] == "vendor-answer" else catalogue(db)
+                    result=vendor_desk.handle(db,data,scoped,clean,candidate,model_attempted)
                     if data["action"] == "vendor-desk":
-                        result["slots"] = [s for s in inventory(db) if vendor_desk.owner(s["product"]) == data["vendor"]]
+                        result["slots"] = [s for s in inventory(db) if vendor_desk.owner(s["product"], db) == data["vendor"]]
                 else:
                     change(db,data,visitor)
                     result={"ok":True}

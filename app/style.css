@@ -126,3 +126,20 @@
 
 .clear-memory {align-self: flex-start; margin: 4px 12px; font-size: 12px; text-decoration: underline; color: var(--muted)}
 #chat-context {display: block; padding: 6px 14px; color: var(--muted); font-size: 12px; line-height: 1.4}
+
+.typing-indicator {align-self: flex-start; max-width: min(86%, 320px); padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: #f3ede6; border: 1px solid #e6ddd2; display: grid; gap: 7px}
+.typing-indicator small {font-size: 11px; color: var(--muted)}
+.typing-dots {display: inline-flex; gap: 5px; align-items: center; height: 14px}
+.typing-dots span {width: 7px; height: 7px; border-radius: 50%; background: var(--coral); animation: encore-bounce 1.05s infinite ease-in-out}
+.typing-dots span:nth-child(2) {animation-delay: .16s}
+.typing-dots span:nth-child(3) {animation-delay: .32s}
+.typing-bar {height: 3px; width: 100%; border-radius: 99px; background: linear-gradient(90deg, #f3ede6 0%, #ff9b8f 50%, #f3ede6 100%); background-size: 200% 100%; animation: encore-shimmer 1.2s infinite linear}
+.bubble-enter {animation: encore-rise .26s cubic-bezier(.2, .8, .2, 1)}
+#chat-form button[aria-busy="true"] {opacity: .85; animation: encore-pulse 1s infinite ease-in-out}
+@keyframes encore-bounce {0%, 80%, 100% {transform: translateY(0); opacity: .45} 40% {transform: translateY(-5px); opacity: 1}}
+@keyframes encore-shimmer {0% {background-position: 200% 0} 100% {background-position: -200% 0}}
+@keyframes encore-rise {from {opacity: 0; transform: translateY(6px)} to {opacity: 1; transform: translateY(0)}}
+@keyframes encore-pulse {0%, 100% {opacity: .7} 50% {opacity: 1}}
+@media (prefers-reduced-motion: reduce) {
+  .typing-dots span, .typing-bar, .bubble-enter, #chat-form button[aria-busy="true"] {animation: none}
+}

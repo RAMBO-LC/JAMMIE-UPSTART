@@ -24,7 +24,7 @@ class EvaluatorHandler(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         length = int(self.headers.get("Content-Length", 0))
-        if not 0 <= length <= 16384:
+        if not 0 <= length <= (12*1024*1024 if path == "/api/action" else 16384):
             self.send_error(413)
             return
         upstream = HTTPConnection("127.0.0.1", 9099 if auth_request else PORT, timeout=60)

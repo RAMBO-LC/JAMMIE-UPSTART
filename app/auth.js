@@ -18,9 +18,15 @@ window.encoreSession = (async () => {
   const auth = sdk.getAuth(app.initializeApp(config.firebase));
   if (config.emulator) sdk.connectAuthEmulator(auth, 'http://' + config.emulator);
   await auth.authStateReady();
+  const shortcuts = document.querySelector('body.marketplace #shortcuts');
+  const updateShortcuts = user => {
+    if (shortcuts) shortcuts.dataset.signedIn = String(Boolean(user));
+  };
+  updateShortcuts(auth.currentUser);
   const initialUid = auth.currentUser?.uid;
   if (location.pathname !== '/account.html') {
     sdk.onAuthStateChanged(auth, user => {
+      updateShortcuts(user);
       if (user?.uid !== initialUid) location.reload();
     });
   }

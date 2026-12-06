@@ -26,7 +26,7 @@ As of 5 December 2026, checked items have a working local implementation. Full s
 |---|---|---|
 | Company | Chosen: Bucketlistt | User selection |
 | Buyer and users | Experience-business owner buys AI Desk. Travellers use Encore Guide, and operators answer escalations. | Team direction. Demand is awaiting interview evidence. |
-| Demo scope | One primary experience per operator workspace. Rafting is the lead example. The storefront has two fictional operators and 15 listings. | A shared catalogue supports discovery, vendor selection and real inventory checks against fictional slots. |
+| Demo scope | One vendor account owns multiple spots and single/package services. Legacy seat management still uses one primary experience. The seeded storefront has two fictional operators and 15 listings, alongside vendor-authored services. | A shared catalogue supports discovery, vendor selection and real inventory checks against fictional slots. |
 | Implementation stack | HTML, CSS and JavaScript storefront and desk, Python API, SQLite, optional Firebase Authentication | Local guest and Firebase emulator previews. See [setup](../app/README.md). |
 | Agent model | Deterministic rules and inventory with optional OpenClaw discovery | Hosted model, provider and cost ceiling remain open. |
 | Pricing | Hypothesis of ₹1,000 per operator per month plus ₹100 per served customer | Define a billable customer, measure API usage and validate willingness to pay. |
@@ -37,3 +37,13 @@ As of 5 December 2026, checked items have a working local implementation. Full s
 - Group size changes → update remembered party size and reconfirm availability.
 - Unknown question → mark unresolved and create operator follow-up.
 - Ambiguous customer identity → avoid merging records without a reliable fictional identifier.
+
+
+## Vendor workspace acceptance · 6 December 2026
+
+- Implemented: business-only registration; skippable first-service prompt; multiple spots, singles and packages; separate lists; pre-filled editing; server-side ownership; incomplete drafts; submission validation; soft deletion and booking snapshots.
+- Publishing decision: no admin review exists, so Submit publishes immediately. No payout mechanism exists; bank details are not collected.
+- Navigation decision: customer adventure shortcuts only on the signed-in storefront, never on vendor business or account pages. Vendor module navigation remains available.
+- Verified: 11 backend tests passed, live workspace and editor loaded without console errors, responsive checks at 390px/1024px, and unsaved-edit cancellation preserved input.
+- Pending: full fresh-account logout/login and physical-phone acceptance; current chatbot reply diagnosis; complete eligibility-aware checkout and generated departure inventory. Earlier assistant walkthroughs are historical evidence, not confirmation of current chat health.
+- Delivery: implementation commit `ba6fe97` pushed to `main`; repository write access already existed for `kramcode08`.

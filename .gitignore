@@ -24,3 +24,6 @@ venv/
 
 # Local fictional booking state
 app/.demo.sqlite3*
+
+# Vendor accounts, private documents and local backups
+app/*.sqlite3*
