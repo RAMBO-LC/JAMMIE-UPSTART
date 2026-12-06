@@ -3,8 +3,11 @@ from datetime import datetime, timezone, timedelta
 import re
 import json
 import uuid
+import vendor_assistant
 
-VENDORS = {"okghumo": "OkGhumo", "ridge": "Ridgeline Adventures"}
+VENDORS = {"okghumo": "OkGhumo", "ridge": "Ridgeline Adventures", "splash":"Splash Bungy (mock)", "rocks":"River Rocks Adventure (mock)", "why-fly":"Why Not Fly (mock)"}
+MOCK_OWNERS = {"splash-jump":"splash", "rocks-raft":"rocks", "rocks-camp":"rocks","wnf-flight":"why-fly"}
+PRIMARY = {"okghumo":"raft","ridge":"ridge-jump","splash":"splash-jump","rocks":"rocks-raft","why-fly":"wnf-flight"}
 RIDGE = {"ridge-jump", "glide", "zip", "balloon", "landour-trek", "nakki-birds", "nahargarh-ride", "shivpuri-raft"}
 
 CHANNELS = ("WhatsApp", "Telegram")
@@ -39,7 +42,7 @@ def owner(product, db):
     service = db.execute("SELECT vendor FROM vendor_services WHERE id=?", (product,)).fetchone()
     if service: return service["vendor"]
     row = db.execute("SELECT vendor FROM business_listings WHERE id=?", (product,)).fetchone()
-    return row["vendor"] if row else "ridge" if product in RIDGE else "okghumo"
+    return row["vendor"] if row else MOCK_OWNERS.get(product, "ridge" if product in RIDGE else "okghumo")
 
 def owns_ticket(vendor, ticket, db):
     if vendor not in vendors(db):
@@ -50,6 +53,7 @@ def owns_ticket(vendor, ticket, db):
 
 def initialize(db):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS vendor_memory(visitor TEXT, vendor TEXT, guests INTEGER, weight REAL, PRIMARY KEY(visitor,vendor));
         CREATE TABLE IF NOT EXISTS answers(id TEXT PRIMARY KEY, vendor TEXT, product TEXT, question TEXT, variants TEXT, answer TEXT, active INTEGER DEFAULT 1);
         CREATE TABLE IF NOT EXISTS asked(vendor TEXT, product TEXT, question TEXT, hits INTEGER DEFAULT 1, PRIMARY KEY(vendor,product,question));
         CREATE TABLE IF NOT EXISTS desk_settings(vendor TEXT PRIMARY KEY, library_enabled INTEGER DEFAULT 1, handoff_owner TEXT DEFAULT 'Operator desk');
@@ -66,6 +70,18 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS wa_jobs(ticket TEXT PRIMARY KEY, recipient TEXT NOT NULL, business TEXT NOT NULL, context TEXT NOT NULL, question TEXT NOT NULL, reply TEXT NOT NULL, status TEXT DEFAULT 'queued', provider_id TEXT);
     """)
     db.execute("CREATE TABLE IF NOT EXISTS wa_inbound(message_id TEXT PRIMARY KEY)")
+    if "preference" not in {r["name"] for r in db.execute("PRAGMA table_info(vendor_memory)")}:
+        db.execute("ALTER TABLE vendor_memory ADD COLUMN preference TEXT DEFAULT ''")
+    if "slot" not in {r["name"] for r in db.execute("PRAGMA table_info(vendor_memory)")}:
+        db.execute("ALTER TABLE vendor_memory ADD COLUMN slot TEXT")
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(vendor_memory)")}
+    for column in ("product", "day"):
+        if column not in columns:
+            db.execute(f"ALTER TABLE vendor_memory ADD COLUMN {column} TEXT")
+    # Associate older memory with its last recorded enquiry where possible.
+    db.execute("""UPDATE vendor_memory SET product=COALESCE(NULLIF(substr(slot,1,instr(slot,'/')-1),''),
+        (SELECT product FROM exchanges e WHERE e.vendor=vendor_memory.vendor AND e.visitor=vendor_memory.visitor
+         AND e.product!='' ORDER BY id DESC LIMIT 1),'') WHERE product IS NULL""")
     for table in ("wa_jobs", "wa_recipients"):
         if "service_until" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
             db.execute(f"ALTER TABLE {table} ADD COLUMN service_until INTEGER")
@@ -114,7 +130,46 @@ def published_match(rows, scope, question):
 def profiles(db):
     return {r["vendor"]:dict(r) for r in db.execute("SELECT * FROM bot_profiles")}
 
-def handle(db,data,products,clean):
+def enquiry_context(db, data, products):
+    scope = data.get("product", "")
+    if scope and scope not in products:
+        raise ValueError("Choose this operator’s experience.")
+    row = db.execute("SELECT * FROM vendor_memory WHERE visitor=? AND vendor=?",
+                     (data["visitor"],data["vendor"])).fetchone()
+    memory = dict(row) if row else {}
+    text = data["question"].strip().casefold().rstrip("?.! ")
+    choice = re.fullmatch(r"(?:(?:switch|change) to |i want |let.s do )?([a-z ]+?)(?: only| instead)?", text)
+    # A traveller can explicitly narrow a mixed-history question to one activity.
+    current = re.search(r"this enquiry is only for ([a-z ]+?)(?:[.?!,]|$)", text)
+    activity = current[1] if current else choice[1] if choice else ""
+    matches = [key for key,p in products.items() if activity in (p["category"].casefold(), p["name"].casefold())]
+    selected = len(matches) == 1
+    if selected:
+        scope = matches[0]
+    elif not scope and ("product" not in data or text.startswith(("and for ", "what about ", "tomorrow", "same slot"))):
+        scope = memory.get("product") or ""
+    changed = bool(scope and memory.get("product") and scope != memory["product"])
+    return dict(data, product=scope, activity_request=selected and not current, new_activity=changed,
+                slot="" if selected else data.get("slot",""), trip="" if changed else data.get("trip",""),
+                context_memory={} if changed else memory)
+
+
+def evidence(db,data,products,clean):
+    question=clean(data.get("question"))
+    vendor=data.get("vendor")
+    if vendor not in vendors(db): raise ValueError("Select a business.")
+    scope=data.get("product","")
+    matches_for_scope=[dict(r) for r in db.execute("SELECT * FROM answers WHERE vendor=? AND active=1 AND product IN ('',?)",(vendor,scope)) if matches(r,question)]
+    specific=[r for r in matches_for_scope if r["product"]==scope] or matches_for_scope
+    enabled=db.execute("SELECT library_enabled FROM desk_settings WHERE vendor=?",(vendor,)).fetchone()[0]
+    if len(specific)>1:
+        return vendor_assistant.decision("other","Conflicting catalogue and published answer"),{},{}
+    if re.search(REVIEW_PATTERN,question,re.I):
+        data=dict(data,operator_review=True)
+    return vendor_assistant.evaluate(db,data,products,vendors(db),lambda product: owner(product, db),specific[0] if len(specific)==1 else None,enabled)
+
+
+def handle(db,data,products,clean,candidate=None,model_attempted=False):
     vendor=data.get("vendor")
     if vendor not in vendors(db): raise ValueError("Select a business.")
     scope=data.get("product","")
@@ -202,7 +257,7 @@ def handle(db,data,products,clean):
         for item in asked:
             match = published_match(rows,item["product"],item["question"])
             item["individual"] = bool(re.search(REVIEW_PATTERN,item["question"],re.I)) or bool(db.execute(
-                "SELECT 1 FROM tickets WHERE question=? AND product=? AND substr(context,1,length(?))=? AND reason='Individual operator decision' LIMIT 1",
+                "SELECT 1 FROM tickets WHERE question=? AND product=? AND substr(context,1,length(?))=? AND reason LIKE 'Individual operator decision%' LIMIT 1",
                 (item["question"],item["product"],vendors(db)[vendor]+" · ",vendors(db)[vendor]+" · ")).fetchone())
             item["answer_id"] = match["id"] if match and not item["individual"] else None
         tickets=[dict(r) for r in db.execute("SELECT * FROM tickets ORDER BY rowid DESC") if owns_ticket(vendor,r,db)]
@@ -240,9 +295,36 @@ def handle(db,data,products,clean):
         data=dict(item,active=data["enabled"])
     question=clean(data.get("question"))
     if action=="vendor-answer":
-        restricted = bool(re.search(REVIEW_PATTERN,question,re.I)) or data.get("operator_review") is True
-        match = published_match(rows,scope,question) if settings["library_enabled"] and not restricted else None
+        data=enquiry_context(db,data,products)
+        scope=data["product"]
+        baseline,facts,updates=evidence(db,data,products,clean)
+        decision=vendor_assistant.validated(candidate,baseline,facts)
+        reason = decision["reason"]
+        handoff_note = ""
+        for prefix in (vendor_assistant.REVIEW_PREFIX, vendor_assistant.MISSING_PREFIX):
+            if reason.startswith(prefix):
+                handoff_note = reason[len(prefix):]
+                break
+        restricted = decision["escalate"] and (reason.startswith(vendor_assistant.REVIEW_PREFIX) or reason in (
+            "Operator review required", "Operator or cross-vendor review", "Conflicting catalogue and published answer"))
+        if scope or updates:
+            db.execute("INSERT OR IGNORE INTO vendor_memory(visitor,vendor) VALUES(?,?)",(data["visitor"],vendor))
+            if data["new_activity"]:
+                db.execute("""UPDATE vendor_memory SET guests=NULL,weight=NULL,slot=NULL,day=NULL,preference=''
+                              WHERE visitor=? AND vendor=?""",(data["visitor"],vendor))
+            values = {key:updates[key] for key in ("guests","weight","slot","day") if key in updates}
+            if scope:
+                values["product"]=scope
+            if updates.get("clear_weight"):
+                values["weight"]=None
+            if values:
+                assignments=", ".join(key+"=?" for key in values)
+                db.execute(f"UPDATE vendor_memory SET {assignments} WHERE visitor=? AND vendor=?",
+                           (*values.values(),data["visitor"],vendor))
+        match=None if decision["escalate"] else {"answer":decision["answer"]}
         reply = None if match else f"I’ve sent your question to {settings['handoff_owner']} at {vendors(db)[vendor]}. The operator will follow up by the end of today (India time). You can track the enquiry in My trips."
+        if reply and handoff_note:
+            reply = handoff_note + " " + reply
         event=db.execute("INSERT INTO exchanges(vendor,product,visitor,question,answer,handoff_reply) VALUES(?,?,?,?,?,?)",
                          (vendor,scope,data["visitor"],question,match["answer"] if match else None,
                           reply))
@@ -254,7 +336,11 @@ def handle(db,data,products,clean):
         if match:
             queue_reply(db,ref,vendor,data["visitor"],data.get("channel"),match["answer"])
         else:
-            reason = "Individual operator decision" if restricted else "No approved reply" if settings["library_enabled"] else "Automatic replies paused"
+            reason = "No approved reply" if settings["library_enabled"] else "Automatic replies paused"
+            if restricted:
+                reason = "Individual operator decision"
+            if handoff_note:
+                reason += ". " + handoff_note
             channel = data.get("channel")
             if channel not in CHANNELS or not db.execute("SELECT 1 FROM reply_routes WHERE vendor=? AND channel=?", (vendor,channel)).fetchone():
                 channel = "My trips"
@@ -267,7 +353,7 @@ def handle(db,data,products,clean):
             if channel=="WhatsApp" and data.get("_wa_recipient"):
                 db.execute("INSERT INTO wa_recipients(ticket,recipient) VALUES(?,?)",(ticket_id,data["_wa_recipient"]))
                 reply += " We’ll also send the resolution to your linked WhatsApp."
-        return {"answer":match["answer"] if match else None,"reply":reply,"ref":ref}
+        return {"answer":match["answer"] if match else None,"reply":reply,"ref":ref,"decision":decision,"source":"rules" if decision is baseline else "model","fallback":bool(model_attempted and decision is baseline),"model":vendor_assistant.model_name() if decision is not baseline else None,"updates":updates,"product":scope,"new_activity":data["new_activity"]}
 
     answer=clean(data.get("answer"))
     variants=data.get("variants","")

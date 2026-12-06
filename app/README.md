@@ -18,11 +18,36 @@ The [experience directory](http://127.0.0.1:8787/#explore) also includes heritag
 
 ## Data and boundaries
 
-Two fictional operators share a catalogue of 15 sample experiences in five destinations. Prices, capacity, age limits and meeting points come from the demo fixtures. The server creates four upcoming dates on startup. Booking confirmation rechecks inventory, outstanding operator checks and age inside a single SQLite transaction. Operator replies, bookings and corrected preferences persist across server restarts. The server stores transcripts by traveller and vendor. Guest mode uses a browser-specific synthetic identity. Firebase mode uses a verified account across browsers. Availability and eligibility use deterministic checks. OpenClaw can classify ambiguous discovery requests. Bookings are fictional.
+Five fictional operators share a catalogue of 19 sample experiences in five destinations. Prices, capacity, age limits and meeting points come from the demo fixtures. The server creates four upcoming dates on startup. Booking confirmation rechecks inventory, outstanding operator checks and age inside a single SQLite transaction. Operator replies, bookings and corrected preferences persist across server restarts. The server stores transcripts and current enquiry details by traveller and vendor. In the Encore chat, try “tomorrow instead” and “and for 7 people?” to recheck the current activity. Changing from camping to “rafting only” starts fresh trip details. Refresh to resume the conversation. “Clear chat memory” clears that conversation and its saved trip details. Bookings and operator enquiries remain in My trips. “Ask a previous question” lets the traveller choose the exact question to send to another vendor. Guest mode uses a browser-specific synthetic identity. Firebase mode uses a verified account across browsers. Availability and eligibility use deterministic checks. The configured Groq model (`openai/gpt-oss-120b` by default) interprets discovery requests and vendor replies. Encore is no longer local-only for AI: chat messages and the trip/catalogue context sent with them go to Groq, so use mock data only. Bookings are fictional.
 
 Guest demo mode opens the OkGhumo operator console on loopback. Use Firebase mode to exercise customer and vendor access controls. To start with fresh fictional records, stop the server, move `.demo.sqlite3` to a backup filename, clear this origin’s browser storage, and restart.
 
 The visual reference is the supplied Bucketlistt homepage capture from 5 December 2026. Destination and experience photography excerpts come from that capture. The hero photograph comes from the public Bucketlistt homepage. The Encore storefront uses the earlier Bucketlistt layout with a photo category bar, full-width photo banner and destination rail. Orange accents and cream surfaces carry the Encore palette. The storefront, account pages and operator dashboard share the same category bar. Select a photo or label to open its experience listings. These assets are included as local visual references for the team’s prototype. Production use would need independently cleared imagery and branding.
+
+## Groq vendor assistants and Encore Guide
+
+Splash Bungy (bungee), River Rocks Adventure (rafting and camping) and Why Not Fly (paragliding) use explicitly **mock** catalogues. Their rates, weight limits, inclusions, seats and rules are demonstration fixtures. Choose a listing in Encore Guide and select **Talk to their bot**. Try “rate kya hai?”, “ab 4 log”, “my weight is 72 kg” and “change my booking”.
+
+Chat messages and the current trip/catalogue context sent with them are transmitted to Groq's OpenAI-compatible API (`https://api.groq.com/openai/v1`). Use **mock data only** — never enter real customer names, phone numbers, medical details or payment info. The server reads `GROQ_API_KEY` from the environment or the git-ignored `app/.env` file, and never sends it to the browser. Configure these environment variables on the **Encore server**:
+
+| Setting | Default |
+|---|---|
+| `GROQ_API_KEY` | Required for live Groq calls (set in `app/.env` or environment). When unset, the server falls back to offline rules. |
+| `ENCORE_GROQ_ENDPOINT` | `https://api.groq.com/openai/v1`. An empty value selects offline rules. |
+| `ENCORE_GROQ_MODEL` | `openai/gpt-oss-120b`. Any available Groq chat model supporting strict JSON Schema output. |
+| `ENCORE_GROQ_TIMEOUT` | 25 seconds, configurable from 0.1 to 30. |
+
+Start `python3 server.py` from `app/`. Vendor replies and Encore Guide discovery use strict JSON Schema with an 800-token completion limit (`reasoning_effort: "low"` for `openai/gpt-oss` models). Each request contains one question and the facts for that turn. Missing API key, HTTP 429 rate limits, timeouts or invalid answers fall back automatically to server rules or a human follow-up.
+
+The existing `vendor-answer` response now includes `decision` with `intent`, `answer`, `facts_used`, `escalate` and `reason`, plus `source` (`model` or `rules`) and `fallback` (`true` when a model call was attempted and fell back). Only relevant vendor facts and the current question enter the prompt. The server accepts complete approved statements, re-reads inventory after inference, and owns all mutations. Medical, weather, refund, dispute, exception and transfer requests go to staff. Group size, stated weight and saved preferences are keyed by traveller and vendor. A traveller may explicitly re-ask a previous question at another vendor. The new vendor receives only the selected text.
+
+Booking requires the traveller to confirm on the review form. For weight-limited mock experiences the form requires one weight per guest. Capacity, sales state, holds, age and any applicable weight rule are rechecked in the booking transaction.
+
+Run `python3 -m unittest -v test_vendor_assistant` from `app/` for isolated SQLite/HTTP regression and simulated-runner cases. No external API key or network access is needed for this suite.
+
+In the guide or a vendor chat, try **Akshay Kumar meme**, **3 Idiots ka meme bhejo**, **Baburao GIF**, or **filmy meme dikhao**. New reactions use credited GIPHY clips with original Hinglish captions. The chat adds a topic-specific emoji to simple price, food, duration and meeting-point answers. A short joke and occasional matching film reaction follow the verified facts. Operational and human-review replies use plain text. Animation needs internet access. The caption and source remain available if a clip fails to load, and reduced-motion mode displays the caption. Earlier messages keep their local illustrated GIFs.
+
+Run `python3 app/tests/live_vendor_api.py` from the repository root to check the 36 supplied queries and 6 supplemental cases through the storefront API against Groq (paced to respect rate limits). The harness uses temporary mock inventory and checks all five operator dashboards. A fixture that requires an unpublished policy can fail while the assistant correctly assigns it to staff.
 
 ## Vendor assistants
 
@@ -78,7 +103,7 @@ Operators can add a custom business rule under **Business rules**, or a custom q
 
 Open Encore on the customer storefront, ask “I want to do bungee jumping”, pick a vendor card and ask “What slots are available?” Cards show the vendor, bot name, avatar, and listing. Operators edit the card under Workspace controls.
 
-The installed local setup uses OpenClaw profile `encore-store`, agent `encore`, and Ollama `qwen2.5:7b`. Start Ollama and run `openclaw --profile encore-store gateway run`, then start the storefront normally. The guest demo and local Firebase Auth emulator both read that dedicated profile’s loopback gateway port and credential server-side. A hosted-auth storefront running on this machine can use the same loopback profile with `ENCORE_OPENCLAW_LOCAL_PROFILE=1`. For another configured gateway, set ENCORE_OPENCLAW_TOKEN and ENCORE_OPENCLAW_PORT on the server. Discovery sends the current enquiry to OpenClaw and accepts only catalogue categories. Literal category matches also work if the gateway is unavailable. Seat counts come from the selected experience’s inventory.
+Encore Guide and the vendor assistants use the same Groq endpoint and model settings above. Guide searches return catalogue categories. Vendor chats use the selected operator’s approved facts and live inventory. Replies show the model ID when the server accepts Groq’s result. Literal category search and vendor rules also work offline or on fallback.
 
 ## Firebase signup
 
@@ -111,7 +136,7 @@ For the Mac launcher, put the hosted project settings, `AIDEX_DB` and a path to 
 
 ## Vendor conversations and WhatsApp
 
-Each selected vendor gets its own saved conversation. Switching vendors, including a return visit, opens a popup with the source vendor, destination and last customer question when one is available. **Copy and ask** sends that text to the destination for a fresh answer. **Continue without copying** keeps the destination conversation as it was. Unknown vendor questions create a ticket with an owner and an end-of-day deadline in India. The operator can answer in Callbacks. The active dashboard picks up new follow-ups automatically. Resolution updates the original conversation, My trips and the operator report. Open customer views refresh automatically. Repeating a resolution with the same answer leaves a single resolution and delivery job.
+Each selected vendor gets its own saved conversation. Rafting results show each experience, its operator, the per-guest price and a **Talk to their bot** button. Selecting it opens the vendor conversation in the same popup. **Back to options** returns to the comparison. In another vendor’s conversation, expand **Ask a previous question** to pick a saved traveller message by source vendor. Only the question the traveller picks is sent for a fresh answer. Unknown vendor questions create a ticket with an owner and an end-of-day deadline in India. The operator can answer in Callbacks. The active dashboard picks up new follow-ups automatically. Resolution updates the original conversation, My trips and the operator report. Open customer views refresh automatically. Repeating a resolution with the same answer leaves a single resolution and delivery job.
 
 For WhatsApp operator replies, enable WhatsApp in the operator's Channels tab. Set `AIDEX_WHATSAPP_ENABLED=1` on the protected application after configuring the sender. In Firebase mode the linked mobile number is the recipient. Emulator accounts only receive local previews. In authenticated gateway mode the gateway must independently verify the number, strip incoming `X-Aidex-Verified-WhatsApp` headers and supply its own verified international digits. The customer must select WhatsApp as the reply destination. Phone verification alone does not subscribe a traveller.
 

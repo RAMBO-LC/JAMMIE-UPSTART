@@ -19,7 +19,7 @@ function randomId() {
 let visitor = saved('visitor',null) || 'Guest-'+randomId().slice(0,8);
 store('visitor',visitor);
 let db, generation=0, operatorTab='Enquiries', inventoryFilter='', noticeTimer, bookingReference;
-let drafts=saved('drafts',{}), history=saved('chat',[]), pending=saved('pending',null);
+let drafts=saved('drafts-'+visitor,{}), history=[], pending=null;
 const route=()=>location.hash.slice(1).split('?')[0] || 'home';
 const params=()=>new URLSearchParams(location.hash.split('?')[1] || '');
 const product=id=>db.products.find(p=>p.id===id);
@@ -34,8 +34,9 @@ async function fetchState(desk=route()==='operator'){
   const state=await response.json();
   if(state.visitor && state.visitor!==visitor) {
     visitor=state.visitor;
-    history=[];threads={};activeVendor='';previousVendor='';copyOffer=null;selectedExperience='';drafts={};pending=null;
-    store('visitor',visitor);store('chat',history);store('drafts',drafts);store('pending',null);
+    history=[];threads=saved('threads-'+visitor,{});activeVendor='';selectedExperience='';
+    drafts=saved('drafts-'+visitor,{});pending=null;waitingQuestion='';
+    store('visitor',visitor);
     store('notification-cursor',0);
   }
   return state;
@@ -99,8 +100,9 @@ function detail(){
   const p=product(params().get('id'));if(!p)return missing();
   const d=draft(p),slots=departures(p.id),day=slots.find(s=>s.id===d.slot)?.day;
   const days=[...new Set(slots.map(s=>s.day))];
+  const weights=p.weight_range?'<label class="field">Guest weights in kg ('+p.weight_range.join('–')+' per guest)<input name="weights" value="'+escape(d.weights||'')+'" placeholder="One weight per guest, separated by commas" required></label>':'';
   return '<section class="wrap page"><a class="crumb" href="'+browseUrl('city',p.city)+'">← '+escape(p.city)+' experiences</a><div class="detail-layout"><article>'+photoDetail(p)+'<p class="sub">'+escape(p.city)+' · '+escape(p.category)+'</p><h1>'+escape(p.name)+'</h1><p>'+escape(p.description)+'</p>'+serviceTerms(p)+'<dl class="detail-list"><div><dt>Duration</dt><dd>'+escape(p.duration)+'</dd></div><div><dt>Meeting point</dt><dd>'+escape(p.meeting)+'</dd></div><div><dt>Guest rule</dt><dd>Ages '+p.age+' and up</dd></div><div><dt>Source</dt><dd>'+escape(db.vendors[p.vendor])+' demo activity rules</dd></div></dl><button class="secondary" data-do="chat">Ask about this experience</button></article>'+
-  '<aside class="panel booking-form"><h2>Choose your departure</h2><p><b>'+money(p.price)+'</b> / guest</p><form id="booking" class="stack"><label class="field">Date<select name="day">'+days.map(dayValue=>'<option value="'+dayValue+'" '+(day===dayValue?'selected':'')+'>'+prettyDay(dayValue)+'</option>').join('')+'</select></label><label class="field">Departure<select name="slot">'+slotOptions(p,day,d.slot)+'</select></label><div class="form-grid"><label class="field">Guests<input type="number" min="1" max="30" name="guests" value="'+escape(d.guests)+'" required></label><label class="field">Youngest age<input type="number" min="1" max="110" name="age" placeholder="Age in years" value="'+escape(d.age)+'" required></label></div><div class="row"><b>Group total</b><strong id="total"></strong></div><div id="rule-note" class="hint" role="status"></div><button class="primary" id="confirm">Confirm demo booking</button><small>Fictional departure. No payment is collected.</small></form></aside></div></section>';
+  '<aside class="panel booking-form"><h2>Choose your departure</h2><p><b>'+money(p.price)+'</b> / guest</p><form id="booking" class="stack"><label class="field">Date<select name="day">'+days.map(dayValue=>'<option value="'+dayValue+'" '+(day===dayValue?'selected':'')+'>'+prettyDay(dayValue)+'</option>').join('')+'</select></label><label class="field">Departure<select name="slot">'+slotOptions(p,day,d.slot)+'</select></label><div class="form-grid"><label class="field">Guests<input type="number" min="1" max="30" name="guests" value="'+escape(d.guests)+'" required></label><label class="field">Youngest age<input type="number" min="1" max="110" name="age" placeholder="Age in years" value="'+escape(d.age)+'" required></label></div>'+weights+'<div class="row"><b>Group total</b><strong id="total"></strong></div><div id="rule-note" class="hint" role="status"></div><button class="primary" id="confirm">Confirm demo booking</button><small>Fictional departure. No payment is collected.</small></form></aside></div></section>';
 }
 function photoDetail(p){
   if(p.photo)return '<img class="detail-img" src="'+escape(p.photo)+'" alt="'+escape(p.name)+'">';
@@ -111,15 +113,19 @@ function photoDetail(p){
 function checkForm(){
   const f=$('#booking');if(!f)return;
   const p=product(params().get('id')),d=draft(p),s=db.slots.find(s=>s.id===f.elements.namedItem('slot').value);
-  Object.assign(d,{slot:f.elements.namedItem('slot').value,guests:f.elements.namedItem('guests').value,age:f.elements.namedItem('age').value});store('drafts',drafts);
+  if(f.elements.namedItem('weights'))d.weights=f.elements.namedItem('weights').value;
+  Object.assign(d,{slot:f.elements.namedItem('slot').value,guests:f.elements.namedItem('guests').value,age:f.elements.namedItem('age').value});store('drafts-'+visitor,drafts);
   const count=Number(d.guests), age=Number(d.age);
   const held=db.tickets.some(t=>t.visitor===visitor && t.product===p.id && t.hold);
-  const reason=held?'This experience has a booking check with OkGhumo. See My enquiries in My trips for its status.':!s||s.cancelled||s.paused?'The operator closed this departure. Choose another slot.':
+  const weights=(d.weights||'').split(',').map(Number);
+  const invalidWeights=p.weight_range && (weights.length!==count || weights.some(w=>!Number.isFinite(w) || w<p.weight_range[0] || w>p.weight_range[1]));
+  const reason=held?'This experience has an open booking check with its operator. See My enquiries in My trips for its status.':!s||s.cancelled||s.paused?'The operator closed this departure. Choose another slot.':
     !Number.isInteger(count)||count<1||count>30?'Enter a group size from 1 to 30.':
     count>s.remaining?'Only '+s.remaining+' seats remain. Choose another departure or change the group size.':
     !d.age?'Enter the youngest guest’s age to check eligibility.':
     !Number.isInteger(age)||age>110||age<1?'Enter a valid age in years.':
-    age<p.age?'The operator’s minimum age is '+p.age+'. This group cannot book this activity.':'';
+    age<p.age?'The operator’s minimum age is '+p.age+'. This group cannot book this activity.':
+    invalidWeights?'Enter one weight per guest within the listed mock range.':'';
   $('#total').textContent=count>=1&&count<=30?money(count*p.price):'—';
   $('#rule-note').textContent=reason;$('#confirm').disabled=Boolean(reason);
 }
@@ -145,7 +151,7 @@ function operator(){
   }
   if(operatorTab==='Bookings') content=db.bookings.map(b=>bookingCard(b,true)).join('')||'<div class="empty">Confirmed bookings will appear here.</div>';
   if(operatorTab==='Customer memory')content=db.memories.map(m=>'<form class="panel stack edit-memory" data-visitor="'+escape(m.visitor)+'"><h3>'+escape(m.visitor)+'</h3><label class="field">Current experience<select name="product"><option value="">No selection</option>'+db.products.map(p=>'<option value="'+p.id+'" '+(p.id===m.product?'selected':'')+'>'+escape(p.name)+'</option>').join('')+'</select></label><label class="field">Customer-stated preference<textarea name="preference" maxlength="250">'+escape(m.preference)+'</textarea></label><button class="secondary">Save correction</button></form>').join('')||'<div class="empty">When a traveller selects an experience or saves a preference, it appears here.</div>';
-  return '<section class="wrap page"><a class="crumb" href="#home">← Customer storefront</a><h1>Marketplace operations</h1><a class="secondary" href="/business.html">Open operator dashboard →</a><p class="stats"><span><b>'+open.length+'</b> open enquiries</span><span><b>'+db.bookings.filter(b=>b.status==='Confirmed').length+'</b> confirmed bookings</span><span>Local demo workspace</span></p><div class="row"><div class="tabs">'+['Enquiries','Departures','Bookings','Customer memory'].map(t=>'<button data-do="tab" data-tab="'+t+'" aria-pressed="'+(t===operatorTab)+'">'+t+'</button>').join('')+'</div><button class="secondary" data-do="refresh">Refresh</button></div>'+content+'</section>';
+  return '<section class="wrap page"><a class="crumb" href="#home">← Customer storefront</a><h1>Marketplace operations</h1><a class="secondary" href="/business.html">Open operator dashboard →</a><p class="stats"><span><b>'+open.length+'</b> open enquiries</span><span><b>'+db.bookings.filter(b=>b.status==='Confirmed').length+'</b> confirmed bookings</span><span>Mock demo workspace</span></p><div class="row"><div class="tabs">'+['Enquiries','Departures','Bookings','Customer memory'].map(t=>'<button data-do="tab" data-tab="'+t+'" aria-pressed="'+(t===operatorTab)+'">'+t+'</button>').join('')+'</div><button class="secondary" data-do="refresh">Refresh</button></div>'+content+'</section>';
 }
 function missing(){return '<section class="wrap page"><h1>Experience not found</h1><a class="link" href="#explore">Browse experiences →</a></section>';}
 function guide(){
@@ -184,31 +190,26 @@ async function loadPage(remember=true){
   }catch(e){if(seq===generation)$('#main').innerHTML='<div class="wrap page"><h1>Booking desk unavailable</h1><p>Start the local demo server and reload this page.</p><button class="secondary" data-do="refresh">Try again</button></div>';}
 }
 let activeVendor='', waitingQuestion='', selectedExperience='';
-let threads=saved('threads-'+visitor,{}), previousVendor='', copyOffer=null;
+let threads=saved('threads-'+visitor,{});
 let chatVisitor='';
 function persistThread(){
-  threads[activeVendor]={messages:history,experience:selectedExperience,channel:$('#reply-route').value};
+  threads[activeVendor]={...threads[activeVendor],messages:history,experience:selectedExperience,channel:$('#reply-route').value};
   store('threads-'+visitor,threads);
 }
 function enterThread(id,experienceId){
-  const source=activeVendor || previousVendor || saved('last-vendor-'+visitor,'');
-  if(activeVendor) previousVendor=activeVendor;
   activeVendor=id;
-  if(id) store('last-vendor-'+visitor,id);
   store('last-thread-'+visitor,id);
   const thread=threads[id];
   history=thread?.messages || [];
+  if(experienceId && thread?.experience && experienceId!==thread.experience){
+    delete drafts[experienceId];store('drafts-'+visitor,drafts);
+  }
   selectedExperience=experienceId || thread?.experience || '';
-  waitingQuestion='';pending=null;copyOffer=null;
-  $('#chat-vendor').value=id;
+  waitingQuestion='';pending=null;
+  $('#saved-questions').open=false;
   updateChatIdentity();
   if(thread?.channel && [...$('#reply-route').options].some(o=>o.value===thread.channel)) $('#reply-route').value=thread.channel;
-  if(id && source && source!==id){
-    const vendorNames=Object.values(db.vendors).map(name=>name.toLowerCase());
-    const last=threads[source]?.messages.slice().reverse().find(m=>m.who==='me' && !vendorNames.includes(m.text.toLowerCase()));
-    if(last) copyOffer={source,text:last.text};
-  }
-  if(!history.length) say(id?db.profiles[id].greeting:'Welcome to Encore Guide. What experience would you like to explore?');
+  if(!history.length) say(id?db.profiles[id].greeting:'Hey 👋 Which adventure are we taking out of the group chat and into real life?');
   else persistThread();
   drawChat();
 }
@@ -227,12 +228,70 @@ function updateChatIdentity() {
   selector.dataset.vendor=activeVendor;
   selector.value=routes.some(r=>r.channel===previous)?previous:'My trips';
   $('#reply-route-label').hidden=!routes.length;
-  $('#chat .chat-head strong').textContent = activeVendor ? botLabel() : 'Encore Guide';
-  $('#chat .chat-head small').textContent = activeVendor ? db.vendors[activeVendor]+' · Fictional booking demo' : 'Fictional booking demo';
+  $('#chat-context').textContent = [activeVendor ? db.vendors[activeVendor].replace(/ \(mock\)$/i,'') : 'Encore Guide',chatProduct()?.name.replace(/ \(mock\)$/i,''),'Mock data only · Messages and context go to Groq'].filter(Boolean).join(' · ');
 }
 let messageWrites=Promise.resolve();
-function say(text,who='desk',link=null,offers=[]){
-  const message={id:randomId(),text,who,link,offers,sender:botLabel()};
+const memeCaptions = [
+  'Group chat: just browsing. Me: already packed.',
+  'Packing light this time. The snacks need their own bag.',
+  'Calendar: one free weekend. Brain: expedition mode.',
+  'DDLJ train scene loading... Hero abhi chai ki line mein hai.',
+  'Trip ka budget: indie film. Meri entry: full K3G.',
+  'ZNMD road trip ready! Teen dost. Ek driving licence.'
+];
+// Stored chat messages use numeric reaction IDs. Append new clips after the six legacy GIFs.
+const filmReactions = [
+  {id:'l2YWCHf5RZypL9nJS', film:'Hera Pheri', tags:['akshay','akshay kumar','raju','hera pheri'], credit:'bypriyashah',
+    caption:'Jab group mein pehli baar sabki chhutti ek saath mil jaaye.'},
+  {id:'Ge1jlqRfcEFpaewp7W', film:'3 Idiots', tags:['3 idiots','3idiots','three idiots','rancho','aamir khan'], credit:'Bombay Softwares',
+    caption:'Jab “kabhi chalte hain” waale dost sach mein aa jaayein. Aankhon mein khushi hai, bhai.'},
+  {id:'Dt4ReTH8TrUkB2WWbV', film:'Hera Pheri', tags:['hera pheri','baburao','babu bhaiya'], credit:'GrowthX',
+    caption:'Woh dost jo har trip pe bolta hai: “Is baar subah paanch baje niklenge.”'},
+  {id:'ggc0h4FHE3Zi1od5iu', film:'Jab We Met', tags:['jab we met','geet','kareena kapoor'], credit:'Brown Girl Magazine',
+    caption:'Solo trip ka plus point? Favourite insaan already aa gaya.'},
+  {id:'CzX9AwKqyuj8PniIe0', film:'Munna Bhai M.B.B.S.', tags:['munna bhai','munnabhai','circuit','sanjay dutt'], credit:'ACKO India',
+    caption:'Itinerary banane ke liye Circuit ko bulaya tha. Ab dono ko raasta nahi pata.'},
+  {id:'L6EoFEiAl6GgW6yqK6', film:'Om Shanti Om', tags:['om shanti om','srk','shah rukh khan'], credit:'THE NAAG',
+    caption:'POV: trip ka ek reel banaya aur andar ka Filmfare speech ready hai.'},
+  {id:'WsptbDSxWfGgR7NcKh', film:'Akshay Kumar', tags:['akshay','akshay kumar'], credit:'Lodha Group India',
+    caption:'Jab kisi aur ne spreadsheet banayi aur tumhe bas thumbs-up bhejna hai.'}
+];
+function nextMeme(tag='') {
+  const ids = filmReactions.flatMap((clip,i)=>!tag || clip.tags.includes(tag) ? [memeCaptions.length+i] : []);
+  const previous = history.filter(message=>ids.includes(message.meme)).at(-1);
+  return previous ? ids[(ids.indexOf(previous.meme)+1)%ids.length] : ids[Math.floor(Math.random()*ids.length)];
+}
+function filmRequest(query){
+  const match = query.match(/^(?:(?:please )?(?:send|show|give|generate|make)(?: me)? (?:an? )?)?(.+?)(?: ka| ki| wala| wali)? (?:memes?|gifs?)(?: please| dikhao| bhejo)?$/);
+  if(!match) return null;
+  const tag = match[1];
+  if(['bollywood','filmi','filmy'].includes(tag)) return '';
+  return filmReactions.some(clip=>clip.tags.includes(tag)) ? tag : null;
+}
+function drawFilmReaction(bubble,clip,includeCaption=true){
+  const caption=document.createElement('span');
+  caption.className='meme-reaction';
+  caption.textContent=clip.caption;
+  if(includeCaption) bubble.append(caption);
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const img=document.createElement('img');
+    img.className='meme-reaction';
+    img.alt=clip.film+' reaction';
+    img.referrerPolicy='no-referrer';
+    img.onerror=()=>img.remove();
+    img.src='https://media.giphy.com/media/'+clip.id+'/200.gif';
+    bubble.append(img);
+  }
+  const source=document.createElement('a');
+  source.href='https://giphy.com/gifs/'+clip.id;
+  source.target='_blank';source.rel='noopener noreferrer';
+  source.textContent=clip.film+' · '+clip.credit+' on GIPHY';
+  bubble.append(source);
+}
+function say(text,who='desk',link=null,offers=[],meme=null,via='',pairedReaction=false){
+  const message={id:randomId(),text,who,link,offers,sender:via ? botLabel()+' · '+via : botLabel()};
+  if(Number.isInteger(meme)) message.meme=meme;
+  if(pairedReaction) message.pairedReaction=true;
   history.push(message);persistThread();drawChat();
   const payload={action:'thread-message',vendor:activeVendor,product:chatProduct()?.id || '',message};
   const guest=visitor;
@@ -244,25 +303,55 @@ function drawChat(){
   for(const id of ['',...Object.keys(threads).filter(Boolean)]){
     const tab=document.createElement('button');
     tab.type='button';tab.textContent=id?db.profiles[id]?.name:'Encore Guide';
+    if (!id && activeVendor) tab.textContent='Back to options';
     tab.setAttribute('aria-pressed',String(id===activeVendor));
-    tab.onclick=()=>{if(!sendingChat)switchVendor(id);};
+    tab.onclick=()=>{
+      if(sendingChat || id===activeVendor)return;
+      const category=chatProduct()?.category;
+      switchVendor(id);
+      if(!id && category){
+        const options=db.products.filter(p=>p.category===category).sort((a,b)=>a.price-b.price);
+        const last=history[history.length-1];
+        if(!options.every(p=>last?.offers?.includes(p.id))) say('Choose an experience to continue.','desk',null,options.map(p=>p.id));
+      }
+      $('#message').focus();
+    };
     tabs.append(tab);
   }
-  showCopyOffer();
+  drawSavedQuestions();
   const log=$('#messages');
   log.innerHTML=history.map(m=>'<div class="bubble '+(m.who==='me'?'me':'')+'">'+(m.who==='me'?'':'<small>'+escape(m.sender||'Booking desk')+'</small><br>')+escape(m.text)+(m.link&&/^#(trips|explore|experience)(\?|$)/.test(m.link.href)?'<a class="chat-link" href="'+escape(m.link.href)+'">'+escape(m.link.label)+' →</a>':'')+'</div>').join('');
   history.forEach((message,index)=>{
+    const clip=Number.isInteger(message.meme) && filmReactions[message.meme-memeCaptions.length];
+    if(message.who==='desk' && clip) drawFilmReaction(log.children[index],clip,!message.pairedReaction);
+    else if(message.who==='desk' && Number.isInteger(message.meme) && memeCaptions[message.meme]){
+      const caption = memeCaptions[message.meme];
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reaction = document.createElement(reduced?'span':'img');
+      reaction.className='meme-reaction';
+      if(reduced) reaction.textContent=caption;
+      else {
+        reaction.alt=caption+' '+(message.meme<3 ? 'A duck wheels a suitcase.' : [
+          'A train rolls past a steaming cup of chai.', 'A scarf flies above a red carpet.',
+          'Three friends ride through the hills in a convertible.'
+        ][message.meme-3]);
+        reaction.src='assets/meme-'+message.meme+'.gif';
+      }
+      log.children[index].append(reaction);
+    }
     for(const id of message.offers || []){
       const item=product(id);if(!item)continue;
-      const button=document.createElement('button');
-      const profile=db.profiles[item.vendor];
-      button.className='vendor-card '+profile.theme;button.dataset.do='vendor-offer';button.dataset.id=id;
-      const avatar={paddle:'🛶',peak:'🏔️',compass:'🧭'}[profile.avatar] || '🧭';
-      button.innerHTML='<span class="vendor-avatar" aria-hidden="true">'+avatar+'</span><span><small>'+escape(db.vendors[item.vendor])+'</small><strong>'+escape(profile.name)+'</strong><span>'+escape(item.name)+' · '+escape(item.city)+'</span></span><b aria-hidden="true">→</b>';
-      log.children[index].append(button);
+      const card=document.createElement('div');
+      card.className='vendor-card '+db.profiles[item.vendor].theme;
+      card.innerHTML='<a class="chat-link" href="'+escape(detailUrl(id))+'">'+escape(item.name)+'</a>'+
+        '<span>'+escape(db.vendors[item.vendor])+' · '+escape(item.city)+' · '+money(item.price)+' / guest</span>';
+      const talk=document.createElement('button');
+      talk.type='button';talk.dataset.do='vendor-offer';talk.dataset.id=id;talk.textContent='Talk to their bot';
+      talk.setAttribute('aria-label','Talk to their bot at '+db.vendors[item.vendor]+' about '+item.name);
+      card.append(talk);log.children[index].append(card);
     }
   });
-  for(const t of db.tickets.filter(t=>t.visitor===visitor && t.reply && activeVendor && (product(t.product)?.vendor===activeVendor || (!t.product && t.context.startsWith(db.vendors[activeVendor]+' · '))))){
+  for(const t of db.tickets.filter(t=>t.visitor===visitor && t.reply && activeVendor && !threads[activeVendor]?.clearedReplies?.includes(t.id) && (product(t.product)?.vendor===activeVendor || (!t.product && t.context.startsWith(db.vendors[activeVendor]+' · '))))){
     const reply=document.createElement('div');reply.className='bubble';
     reply.textContent='Operator reply · '+t.question+' — '+t.reply;
     log.append(reply);
@@ -288,19 +377,16 @@ async function openChat(pageState){
       if(row.product)thread.experience=row.product;
     }
   }
-  if(!previousVendor && !saved('last-vendor-'+visitor,'')){
-    const last=records.messages.slice().reverse().find(row=>row.vendor && JSON.parse(row.content).who==='me');
-    if(last) previousVendor=last.vendor;
-  }
   const listing=route()==='experience'?product(params().get('id')):null;
-  $('#chat-vendor').replaceChildren(new Option('Encore Guide',''),...Object.entries(db.vendors).map(([id,name])=>new Option(name,id)));
   const last=saved('last-thread-'+visitor,'');
-  const target=listing?.vendor ?? (chatVisitor===visitor?activeVendor:(inline && db.vendors[last]?last:''));
+  const target=listing?.vendor ?? (chatVisitor===visitor?activeVendor:(db.vendors[last]?last:''));
   if(chatVisitor!==visitor || (!sendingChat && (target!==activeVendor || (listing && listing.id!==selectedExperience)))){
-    enterThread(target,listing?.id);
+    const previous=threads[target];
+    const experience=listing && previous?.originListing===listing.id ? previous.experience : listing?.id;
+    enterThread(target,experience);
+    if(listing){threads[target].originListing=listing.id;persistThread();}
     chatVisitor=visitor;
   }else{
-    $('#chat-vendor').value=activeVendor;
     updateChatIdentity();drawChat();
   }
   if(inline){
@@ -308,76 +394,29 @@ async function openChat(pageState){
   }else{
     dialog.removeAttribute('role');dialog.showModal();$('#message').focus();
   }
-  showCopyOffer();
   $('#messages').scrollTop=$('#messages').scrollHeight;
 }
 function isSeatEnquiry(query) {
   return /\b(?:seats?|slots?|tickets?|departures?|availability|sold out|extra bookings?)\b/.test(query) ||
     /\b(?:space|room|spots?)\s+(?:for|left|available)\b/.test(query);
 }
-async function answerSeatEnquiry(query,p) {
-  if (!p) {
-    say('Choose the experience, date and departure so I can check the right seat inventory.','desk',{href:'#explore',label:'Choose an experience'});
-    return 'pending';
-  }
-  const d = draft(p), slots = departures(p.id);
-  const selected = slots.find(s=>s.id===d.slot);
-  const link = {href:detailUrl(p.id),label:'Review departures'};
-  if (/^(?:check (?:slots|availability)|(?:available )?slots|what (?:slots are available|are the available slots)|are there (?:any )?available slots|availability|show departures)$/.test(query)) {
-    const fits = slots.filter(s=>!s.cancelled && !s.paused && s.remaining>=Math.max(1,Number(d.guests)));
-    say((fits.length?'Departures for '+(d.guests || 1)+' guest(s) on '+p.name+':\n'+fits.slice(0,4).map(s=>prettyDay(s.day)+' · '+slotText(s)).join('\n'):'No listed departure fits this group.')+'\nSeats are checked again at booking confirmation.','desk',link);
-    return 'answered';
-  }
-  if (/\b(?:price|cost|refund|cancel|medical|wheelchair|safe|child|pregnan\w*|age|weight|discount|meal|food|bill|invoice|policy)\b/.test(query)) {
-    await askVendor(query,p,true); return;
-  }
-  const dates = query.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [];
-  const times = query.match(/\b\d{1,2}:\d{2}\b/g) || [];
-  const unspecifiedTime = /\b(?:today|tomorrow|next|weekend|morning|afternoon|evening|noon|monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*|\d+(?:st|nd|rd|th)|am|pm)\b|\d\s*(?:am|pm)\b|\bat\s+\d+\b(?!:)/.test(query);
-  if (!selected || dates.length>1 || times.length>1 || unspecifiedTime) {
-    say('Select the exact date and time on '+p.name+', then ask how many seats are left for that departure.','desk',link); return 'pending';
-  }
-  const day = dates[0] || selected.day, time = times[0]?.padStart(5,'0') || selected.time;
-  const slot = slots.find(s=>s.day===day && s.time===time);
-  if (!slot) {say('There is no listed departure at '+time+' on '+day+' for '+p.name+'.','desk',link);return 'answered';}
-  const when = p.name+' · '+prettyDay(slot.day)+' · '+slot.time;
-  const extra = /\b(extra|additional|more|add|another)\b/.test(query);
-  const party = query.match(/\b(\d+)\s+(?:(?:more|extra|additional)\s+)?(?:seats?|tickets?|people|guests?|spots?)\b|\b(?:for|add|extra)\s+(\d+)\b/);
-  const count = party ? Number(party[1] || party[2]) : /\b(?:another|one)\b/.test(query) ? 1 : null;
-  const existing = db.bookings.filter(b=>b.visitor===visitor && b.slot===slot.id && b.status==='Confirmed');
-  if (slot.paused && !slot.cancelled) {say(when+' is paused for new bookings. Choose another departure.','desk',link);return 'answered';}
-  if (slot.cancelled) {say(when+' is cancelled. Choose another departure to check availability.','desk',link);return 'answered';}
-  const onBooking = /\b(?:my|our|existing|confirmed) booking\b/.test(query);
-  if (onBooking && !existing.length) {
-    say('I couldn’t match a confirmed booking to '+when+'. Open My trips to find the booked departure.','desk',{href:'#trips',label:'View my bookings'}); return 'pending';
-  }
-  let answer = when+' has '+slot.remaining+' available seat'+(slot.remaining===1?'':'s')+'.';
-  if (count !== null && count>0) {
-    const needed = extra && !existing.length ? (Number(d.guests)||1)+count : count;
-    const basis = extra && !existing.length ? 'Your draft group plus '+count+' extra needs '+needed+' seats. ' : '';
-    answer += ' '+basis+(needed<=slot.remaining?'There is room for ':'There is insufficient room for ')+needed+(extra && existing.length?' additional':'')+' guest(s).';
-  }
-  if (extra && existing.length) {
-    await askVendor(query,p,true);
-    return;
-  } else {
-    answer += ' Seats are checked again at confirmation.';
-  }
-  say(answer,'desk',link);
-  return pending ? 'pending' : 'answered';
-}
 async function chatAnswer(raw){
   const text=raw.trim();if(!text)return 'contact';
-  copyOffer=null;say(text,'me');db=await fetchState();updateChatIdentity();let p=chatProduct();
+  say(text,'me');db=await fetchState();updateChatIdentity();let p=chatProduct();
   const choice=Object.entries(db.vendors).find(([,name])=>name.toLowerCase()===text.toLowerCase());
-  if(choice){await switchVendor(choice[0]);return 'contact';}
+  if(choice){
+    const question=activeVendor?'':waitingQuestion;
+    await switchVendor(choice[0]);
+    if(question){say(question,'me');await askVendor(question,chatProduct());}
+    return 'contact';
+  }
   const query=text.toLowerCase().replace(/[.!?]+$/,'').trim();
   if(pending && /^(yes|send|send to operator|please send)$/.test(query)){
-    await action({action:'question',...pending});pending=null;store('pending',null);db=await fetchState();
+    await action({action:'question',...pending});pending=null;db=await fetchState();
     say(db.vendors[activeVendor]+' owns the follow-up. Your question and trip details are saved. You can leave now and read the answer in My trips.','desk',{href:'#trips',label:'Track enquiry'});
     if(['trips','operator','experience'].includes(route()))render();return 'contact';
   }
-  if(pending){pending=null;store('pending',null);if(/^(no|cancel|keep exploring)$/.test(query)){say('You can keep browsing or check another departure.');return 'contact';}}
+  if(pending){pending=null;if(/^(no|cancel|keep exploring)$/.test(query)){say('You can keep browsing or check another departure.');return 'contact';}}
   if(/^(?:show |view |open |check )?(?:me )?(?:my )?(?:bills?|trips?|bookings?|invoices?)$/.test(query)){
     const own=db.bookings.filter(b=>b.visitor===visitor && (!activeVendor || product(b.slot.split('/')[0])?.vendor===activeVendor));
     say(own.length?own.slice(0,4).map(b=>product(b.slot.split('/')[0]).name+' · '+b.guests+' guest(s) · '+money(b.total)+' · '+b.status).join('\n'):'You have no demo bookings yet.','desk',{href:'#trips',label:'View trips & bills'});return 'answered';
@@ -386,84 +425,137 @@ async function chatAnswer(raw){
     const own=db.tickets.filter(t=>t.visitor===visitor && (!activeVendor || (t.product ? product(t.product)?.vendor===activeVendor : t.context.startsWith(db.vendors[activeVendor]+' · '))));
     say(own.length?own.slice(0,3).map(t=>t.question+'\n'+(t.reply?'Operator: '+t.reply:'Awaiting an operator reply')).join('\n\n'):'You have no enquiries with the operator.','desk',{href:'#trips',label:'View enquiries'});return 'answered';
   }
+  const tag=filmRequest(query);
+  if(tag!==null){
+    say('Picture shuru 🍿','desk',null,[],nextMeme(tag));return 'contact';
+  }
+  if(/^(?:(?:please )?(?:send|show|generate|make)(?: me)? (?:a |an )?)?(?:(?:funny|meme) )?(?:meme|gif)(?: please)?$/.test(query)){
+    say('From the adventure group chat 🎬','desk',null,[],nextMeme());return 'contact';
+  }
+  if(activeVendor){
+    if(/^(hi|hey|hello)$/.test(query)){say(db.profiles[activeVendor].greeting);return 'contact';}
+    const preference=text.match(/^(?:i prefer |remember that |remember my preference )(.+)$/i);
+    if(preference || query==='my preference'){
+      const update=preference?{preference:preference[1]}:{};
+      const saved=await action({action:'vendor-preference',vendor:activeVendor,...update});
+      say(saved.preference?'Your preference for '+db.vendors[activeVendor]+': '+saved.preference:'You have no saved preference with this operator.');return 'contact';
+    }
+    if(p && /^(book|book this(?: experience)?|book it|reserve|i want to book)$/.test(query)){
+      say('Review the group and departure, then explicitly confirm on the booking form.','desk',{href:detailUrl(p.id),label:'Review booking'});return 'contact';
+    }
+    await askVendor(text,p);return;
+  }
   if(/^(hi|hey|hello)$/.test(query)){say(p?'Welcome back. Your current experience is '+p.name+'.'+(memory().preference?' You told us: '+memory().preference+'.':'')+' Shall we check departures?':'What activity or destination would you like to explore?');return 'contact';}
   if(/^(i prefer |remember that |remember my preference )/.test(query)){
     const preference=text.replace(/^(i prefer |remember that |remember my preference )/i,'').trim();
     if(preference.length>250){say('Please keep the preference under 250 characters.');return 'pending';}
     await action({action:'memory',preference});say('Saved your preference: '+preference+'.');return 'contact';
   }
-  if(!activeVendor && !waitingQuestion){
+  if(!activeVendor){
     const result=await action({action:'encore-discover',question:text});
     const locations=[...new Set(db.products.map(item=>item.city))].filter(city=>query.includes(city.toLowerCase()));
     const listings=db.products.filter(item=>result.categories.includes(item.category) && (!locations.length || locations.includes(item.city)));
     if(result.categories.length){
-      say(listings.length?'Choose a vendor assistant for your experience.':'There are no matching listings for this destination.','desk',null,listings.map(item=>item.id));
+      waitingQuestion='';
+      say(listings.length?'🧭 '+listings.length+(listings.length===1?' option':' options')+', lowest price per guest first. Your group chat can argue about the date.':'There are no matching listings for this destination.','desk',null,listings.sort((a,b)=>a.price-b.price).map(item=>item.id),null,result.source==='model'?result.model:'Catalogue search');
       return 'answered';
     }
   }
   const browse=query.replace(/^(?:(?:find|show|browse|explore|search for) (?:me )?)/,'').replace(/ (?:activities|experiences)$/,'');
   const match=db.products.find(x=>x.name.toLowerCase()===browse || x.category.toLowerCase()===browse || x.city.toLowerCase()===browse);
   if(match){say('Here are the matching experiences. Choose one to see its rules and departures.','desk',{href:browseUrl('q',browse),label:'Explore '+browse});return 'answered';}
-  if(activeVendor && new RegExp(db.review_pattern,'i').test(query)){await askVendor(text,p,true);return;}
-  if(isSeatEnquiry(query)){
-    return answerSeatEnquiry(query,p);
+  if(isSeatEnquiry(query) || /^(book|book something)$/.test(query)){
+    say('Choose an experience first so I can check the right inventory.','desk',{href:'#explore',label:'Choose an experience'});return 'pending';
   }
-  if(!p && /^(book|book something|check slots|availability)$/.test(query)){say('Choose an experience first so I can check the right inventory.','desk',{href:'#explore',label:'Choose an experience'});return 'pending';}
-  if(p){
-    const d=draft(p), party=query.match(/^(?:we are |there are |change (?:my |our )?group to |check (?:slots )?for |book for )?(\d+)\s*(?:guests?|people|of us|persons?)?$/);
-    if(party || /^(?:check (?:slots|availability)|(?:available )?slots|availability|when can i go|show departures)$/.test(query)){
-      if(party){const size=Number(party[1]);if(size<1||size>30){say('Enter a group size from 1 to 30.');return 'pending';}d.guests=size;store('drafts',drafts);if(route()==='experience')render();}
-      const choices=departures(p.id).filter(s=>!s.cancelled&&!s.paused&&s.remaining>=Number(d.guests));
-      say((choices.length?'Available for '+d.guests+' guest(s) on '+p.name+':\n'+choices.slice(0,4).map(s=>prettyDay(s.day)+' · '+slotText(s)).join('\n'):'No listed departure fits this group.')+'\nSource: '+db.vendors[activeVendor]+' departure inventory. Seats are checked again at confirmation.','desk',{href:detailUrl(p.id),label:'Review departures'});return 'answered';
-    }
-    if(/^(?:book|book this(?: experience)?|book it|reserve|reserve this|i want to book)$/.test(query)){
-      say('Review the departure, group size and minimum age for '+p.name+', then select Confirm demo booking.','desk',{href:detailUrl(p.id),label:'Review booking'});return 'pending';
-    }
-    if(/^(?:minimum age|age limit|what is the minimum age|how old do i have to be)$/.test(query)){
-      say(db.vendors[activeVendor]+'’s listed minimum age for '+p.name+' is '+p.age+' years.');return 'answered';
-    }
-    const age=query.match(/^(?:i am |i'm |youngest is |can (?:a|my) )?(\d{1,3})[- ](?:years?[- ]old|year[- ]old)(?: join| participate| go)?$/);
-    if(age){say(Number(age[1])<p.age?'This guest is below the operator’s minimum age of '+p.age+' for '+p.name+'. This group cannot book this activity.':'This guest meets the listed minimum age of '+p.age+' for '+p.name+'. Check the departure before booking.');return 'answered';}
-    if(/^(?:price|cost|how much|how much does it cost|what is the price)$/.test(query)){say(p.name+' is '+money(p.price)+' per guest in the '+db.vendors[activeVendor]+' demo catalogue. For '+d.guests+' guest(s), the group total is '+money(p.price*Number(d.guests))+'.');return 'answered';}
-    if(/^(?:meeting point|where (?:do we|should we|do i) meet)$/.test(query)){say(db.vendors[activeVendor]+' lists the meeting point as '+p.meeting+' for '+p.name+'.');return 'answered';}
+  waitingQuestion=text;say('Which business should answer this? Choose its assistant below.');return 'contact';
+}
+// Editorial lines follow a verified answer. Each tag picks a reaction from the existing film library.
+const catalogueTone = {
+  price: [
+    ['🧮','The friend with the spreadsheet has entered the chat.','akshay'],
+    ['🧾','One for the group chat’s unofficial finance minister.','baburao']
+  ],
+  food: [
+    ['🍴','Asking about food first? Finally, someone with priorities.','geet'],
+    ['🥪','The snack committee appreciates your research.','circuit']
+  ],
+  meeting: [
+    ['📍','Forward this to the friend who always texts “location bhej” from the wrong gate.','circuit'],
+    ['🗺️','A small victory for everyone except the friend who insists on shortcuts.','hera pheri']
+  ],
+  duration: [
+    ['⏱️','For the friend whose “five minutes” deserves its own time zone.','baburao'],
+    ['⌚','Calendar invite people, this is your moment.','akshay']
+  ]
+};
+function presentVendorAnswer(result){
+  const via=result.source==='model'?result.model:'Vendor rules';
+  const ids=result.decision?.facts_used || [];
+  const lines=ids.length===1 && Object.hasOwn(catalogueTone,ids[0]) && catalogueTone[ids[0]];
+  if(result.decision?.intent!=='catalogue' || !lines){
+    say(result.answer,'desk',null,[],null,via);return;
   }
-  if(!activeVendor){waitingQuestion=text;say('Which business should answer this? Choose its assistant below.');return 'contact';}
-  await askVendor(text,p);
+  const previous = history.filter(m=>m.who==='desk');
+  const lastLine = previous.slice().reverse().find(m=>lines.some(line=>m.text.endsWith(line[1])));
+  const index = lastLine ? (lines.findIndex(line=>lastLine.text.endsWith(line[1]))+1)%lines.length : 0;
+  const [emoji,joke,tag] = lines[index];
+  const recent = previous.slice(-3);
+  const useMeme = !recent.some(m=>Number.isInteger(m.meme));
+  const justJoked = previous.at(-1)?.pairedReaction || lines.some(line=>previous.at(-1)?.text.endsWith(line[1]));
+  const text = emoji+' '+result.answer+(justJoked && !useMeme ? '' : '\n\n'+joke);
+  say(text,'desk',null,[],useMeme?nextMeme(tag):null,via,useMeme);
 }
 async function askVendor(question,p,operatorReview=false){
   const selection=p?draft(p):null;
-  const slot=selection && db.slots.find(s=>s.id===selection.slot);
-  const trip=p?[p.name,slot && slot.day,slot && slot.time,selection.guests+' guest(s)'].filter(Boolean).join(' · '):'';
-  const response=await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor,action:'vendor-answer',vendor:activeVendor,product:p?.id||'',question,trip,operator_review:operatorReview,channel:$('#reply-route').value})});
-  const result=await response.json();if(!response.ok)throw Error(result.error);
-  if(result.answer)say(result.answer);
+  const formVisible=p && route()==='experience' && params().get('id')===p.id;
+  const slotId=selection?.chatSlot || (formVisible && !selection.chatDate ? selection.slot : '');
+  const slot=slotId && db.slots.find(s=>s.id===slotId);
+  const trip=p?[p.name,slot?.day || selection.chatDate,slot?.time,selection.guests+' guest(s)'].filter(Boolean).join(' · '):'';
+  const result=await action({action:'vendor-answer',vendor:activeVendor,product:p?.id||'',slot:slotId||'',question,trip,operator_review:operatorReview,channel:$('#reply-route').value});
+  if(result.product){
+    p=product(result.product);
+    selectedExperience=p.id;
+    if(result.new_activity)delete drafts[p.id];
+    const d=draft(p), updates=result.updates;
+    if(updates.guests)d.guests=updates.guests;
+    if(updates.clear_weight)d.weights='';
+    if(updates.weight)d.weights=String(updates.weight);
+    if(updates.day){
+      d.chatDate=updates.day;
+      d.chatSlot=updates.slot;
+      d.slot=updates.slot || departures(p.id).find(s=>s.day===updates.day)?.id || '';
+    }
+    store('drafts-'+visitor,drafts);
+    updateChatIdentity();
+    if(route()==='experience')render();
+  }
+  if(result.answer) presentVendorAnswer(result);
   else {say(result.reply,'desk',{href:'#trips',label:'Track enquiry'});db=await fetchState();if(route()==='experience')render();}
 }
 async function switchVendor(id, experienceId=''){
-  const question=waitingQuestion;
   persistThread();
   enterThread(id,experienceId);
-  if(question && id){copyOffer=null;if(sendingChat){say(question,'me');await askVendor(question,chatProduct());}else await sendChat(question);}
-
 }
-$('#accept-copy').onclick=()=>{if(copyOffer && !sendingChat){const question=copyOffer.text;copyOffer=null;drawChat();sendChat(question);}};
-function showCopyOffer(){
-  const dialog=$('#copy-query');
-  if(!copyOffer || !$('#chat').open){
-    if(dialog.open) dialog.close();
-    return;
+function drawSavedQuestions(){
+  const panel=$('#saved-questions'), list=panel.querySelector('div');
+  list.replaceChildren();
+  if(activeVendor){
+    const ignored=new Set([...Object.values(db.vendors),'send to operator','keep exploring','hi','hey','hello','yes','no'].map(s=>s.toLowerCase()));
+    for(const [vendor,thread] of Object.entries(threads)){
+      if(vendor===activeVendor || !db.vendors[vendor])continue;
+      const questions=[...new Set(thread.messages.filter(m=>m.who==='me' && !ignored.has(m.text.trim().toLowerCase())).map(m=>m.text).reverse())];
+      if(!questions.length)continue;
+      const source=document.createElement('strong');source.textContent=db.vendors[vendor];list.append(source);
+      for(const text of questions){
+        const ask=document.createElement('button');ask.type='button';ask.textContent=text;
+        ask.onclick=()=>{if(!sendingChat){panel.open=false;sendChat(text);}};
+        list.append(ask);
+      }
+    }
   }
-  $('#copy-title').textContent='Ask '+db.vendors[activeVendor]+' too?';
-  $('#copy-preview').textContent='Share this question from your conversation with '+db.vendors[copyOffer.source]+'.';
-  $('#copy-question').textContent=copyOffer.text;
-  if(!dialog.open) dialog.showModal();
+  panel.hidden=!list.childElementCount;
 }
-function dismissCopy(){copyOffer=null;showCopyOffer();$('#message').focus();}
-$('#decline-copy').onclick=dismissCopy;
-$('#copy-query').oncancel=e=>{e.preventDefault();dismissCopy();};
-$('#chat').addEventListener('close',()=>{if(!$('#chat').open){copyOffer=null;showCopyOffer();}});
 $('#reply-route').onchange=persistThread;
-$('#chat-vendor').onchange=()=>switchVendor($('#chat-vendor').value).catch(e=>notice(e.message));
 $('.skip').onclick=e=>{e.preventDefault();$('#main').focus();};
 $('#search').addEventListener('submit',event=>{event.preventDefault();location.hash=browseUrl('q',$('#query').value.trim());});
 window.addEventListener('hashchange',()=>{if($('#chat').open)$('#chat').close();window.scrollTo(0,0);loadPage();});
@@ -475,6 +567,11 @@ document.addEventListener('change',event=>{
       const p=product(params().get('id')), list=departures(p.id).filter(s=>s.day===target.value);
       $('#booking').elements.namedItem('slot').innerHTML=slotOptions(p,target.value,(list.find(s=>!s.cancelled&&!s.paused&&s.remaining>0)||list[0])?.id);
     }
+    if(['day','slot'].includes(target.name)){
+      const selection=draft(product(params().get('id')));
+      selection.chatSlot=$('#booking').elements.namedItem('slot').value;
+      selection.chatDate=$('#booking').elements.namedItem('day').value;
+    }
     checkForm();
   }
 });
@@ -482,7 +579,10 @@ document.addEventListener('input',e=>{if(e.target.closest('#booking') && e.targe
 let sendingChat=false;
 async function sendChat(message){
   if(sendingChat)return;
-  sendingChat=true;$('#chat-vendor').disabled=true;$('#chat-form button').disabled=true;
+  sendingChat=true;
+  const sendButton=$('#chat-form button');
+  sendButton.disabled=true;
+  sendButton.textContent='Checking…';
   const vendor = activeVendor, productId = chatProduct()?.id || '';
   try{
     const outcome = await chatAnswer(message);
@@ -494,20 +594,37 @@ async function sendChat(message){
         await action({action:'vendor-turn',vendor,product:productId,outcome,id,channel:$('#reply-route').value,...detail});
         if (outcome === 'pending' && pending) {
           pending.query_ref = id;
-          store('pending',pending);
         }
       }
       catch { notice('Chat activity could not be saved to the dashboard.'); }
     }
   }catch{say('The desk could not complete that request. Check your connection and try again.');}
-  finally{sendingChat=false;$('#chat-vendor').disabled=false;$('#chat-form button').disabled=false;$('#message').focus();}
+  finally{sendingChat=false;sendButton.disabled=false;sendButton.textContent='Send';$('#message').focus();}
 }
 document.addEventListener('click',async e=>{
   if(e.target.closest('a.chat-link'))$('#chat').close();
   const b=e.target.closest('[data-do]');if(!b)return;
   try{
     switch(b.dataset.do){
-      case 'vendor-offer':if(!sendingChat){waitingQuestion='';await switchVendor(product(b.dataset.id).vendor,b.dataset.id);}break;
+      case 'vendor-offer':if(!sendingChat){waitingQuestion='';await switchVendor(product(b.dataset.id).vendor,b.dataset.id);$('#message').focus();}break;
+      case 'clear-memory':{
+        if(sendingChat)break;
+        const vendor=activeVendor;
+        if(!window.confirm('Clear the messages and saved trip details in this chat with '+(db.vendors[vendor] || 'Encore')+'? Your bookings and operator enquiries will stay in My trips.'))break;
+        sendingChat=true;
+        try{
+          await messageWrites;
+          await action({action:'clear-chat-memory',vendor});
+          threads[vendor]={clearedReplies:db.tickets.filter(t=>t.reply && t.visitor===visitor && (product(t.product)?.vendor===vendor || (!t.product && db.vendors[vendor] && t.context.startsWith(db.vendors[vendor]+' · ')))).map(t=>t.id)};
+          for(const key of Object.keys(drafts))if(product(key)?.vendor===vendor)delete drafts[key];
+          store('drafts-'+visitor,drafts);
+          db=await fetchState(false);
+          enterThread(vendor);
+          if(route()==='experience')render();
+          notice('Chat memory cleared.');
+        }finally{sendingChat=false;}
+        break;
+      }
       case 'chat':await openChat();break;
       case 'close-chat':$('#chat').close();break;
       case 'prompt':await sendChat(b.dataset.text);break;
@@ -526,7 +643,7 @@ document.addEventListener('submit',async e=>{
   const button=f.querySelector('button[type=submit],button');if(button)button.disabled=true;
   try{
     if(f.id==='booking'){
-      await action({action:'book',reference:bookingReference,slot:f.elements.namedItem('slot').value,guests:Number(f.elements.namedItem('guests').value),age:Number(f.elements.namedItem('age').value)});
+      await action({action:'book',confirmed:true,weights:f.elements.namedItem('weights')?.value.split(',').map(Number),reference:bookingReference,slot:f.elements.namedItem('slot').value,guests:Number(f.elements.namedItem('guests').value),age:Number(f.elements.namedItem('age').value)});
       location.hash='trips';notice('Demo booking confirmed. Your bill is ready.');
     }else if(f.matches('.response')){
       await action({action:'reply',id:f.dataset.id,clear:!!f.elements.namedItem('clear')?.checked,reply:f.elements.namedItem('reply').value});await loadPage(false);notice('Reply saved to the traveller’s enquiries.');
