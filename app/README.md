@@ -128,6 +128,21 @@ Expired holds stop counting immediately and a background sweep marks them expire
 
 Without all three Razorpay variables, demo mode uses a built-in demo gateway. Its link opens `/pay/<hold>` with a **Simulate successful payment** button. No money moves. The demo gateway switches off as soon as Razorpay is configured. In gateway or Firebase mode without Razorpay, the assistant says online payment is not set up.
 
+## Maintenance and vacancy
+
+When equipment breaks, the operator lowers capacity and Encore suggests where every displaced group should go. Open **Seat management** in the [operator dashboard](http://127.0.0.1:8787/business.html#seats) and use the **Maintenance and vacancy** card.
+
+1. Save the fleet once, for example 4 rafts.
+2. Report equipment out of service: how many units, from and until (date and time), and optionally the extra round times you could run that day (for example `16:00, 17:30`). Every departure in that window keeps (units − units down) ÷ units of its seats, so a 32-seat round with 1 of 4 rafts down becomes 24. Overlapping reports add up.
+3. Unpaid seat holds on an overfull departure are released first and their payment links cancelled. Then the latest bookings are bumped until the departure fits again. Groups are never split.
+4. Encore drafts a plan for each bumped group, in this order: a later round the same day with room, an extra round the same day, the first following day with room (within `MAINTENANCE_HORIZON_DAYS`, default 3), otherwise a refund. Same-day options are given out for every affected group before next-day seats, so carried-over groups only take seats that day still has after its own outage and its own bookings. The day table shows normal seats, seats now, booked seats and groups carried in.
+5. Change any group's choice from the list (only options that still fit are offered), then **Approve and notify travellers**. Nothing moves and nobody is messaged before approval. Approval rechecks every seat count in one transaction, opens the extra rounds that are used, moves bookings, and cancels the refunded ones.
+6. Each traveller gets an update in My trips and a WhatsApp message. Within the 24-hour service window the message is free text. Outside it, set `MAINTENANCE_TEMPLATE` to an approved utility template whose body is `Booking update from {{1}}: {{2}}`. Without WhatsApp settings the message is kept as a preview. A booking with no WhatsApp number opens a "call this traveller" callback.
+7. Refunds go back the way the traveller paid. Chat bookings paid by Razorpay Payment Link are refunded with `POST /v1/payments/{id}/refund` (normal speed, `X-Refund-Idempotency` set to Encore's refund id, so retries are safe). Subscribe the webhook to `refund.processed` and `refund.failed` to track them. Demo payments are marked refunded with no money moved. Bookings with no online payment, and failed refunds, open a callback for a manual refund.
+8. **Back in service** returns the seats to departures the report covered. Groups already moved keep their new times.
+
+The logic lives in `maintenance.py`. Its tables are `mt_fleet`, `mt_outages`, `mt_slot_changes`, `mt_plans`, `mt_items`, `mt_extra_rounds`, `mt_refunds`, `mt_notices` and `booking_contacts` (the verified WhatsApp number a web booking was made with).
+
 ## WhatsApp win-back offers
 
 A traveller who opts in (the **Send me WhatsApp offers** box in the chat sidebar) and then has an unsatisfying chat receives up to three offers on WhatsApp. A chat counts as unsatisfying after a 👎 on **Was this chat helpful?**, or when a vendor-chat message is clearly negative, such as “this bot is useless” or “bakwas”. Opting in up to 24 hours after a bad chat also starts the sequence. The rules are deterministic and live in `winback.py`.

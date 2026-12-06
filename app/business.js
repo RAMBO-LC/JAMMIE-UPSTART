@@ -327,6 +327,7 @@ function renderAI() {
 }
 function seatBadge(s) {
   if (s.cancelled) return tag('Cancelled','neutral');
+  if (s.remaining < 0) return tag('Overbooked by '+(-s.remaining),'warn');
   if (s.paused) return tag(s.remaining+' vacant · Sales paused','warn');
   return s.remaining ? tag(s.remaining+' free','good') : tag('Sold out','warn');
 }
@@ -387,6 +388,7 @@ async function load(message = '', reset = false, background = false) {
     options($('#date'),[...new Set(state.slots.map(s=>s.day))].map(day=>[day,displayDate(day)]),date);
     options(field($('#editor'),'product'),[['','General enquiries'],...state.products.map(p=>[p.id,p.name])],'');
     renderAI(); renderSeats(); showModule();
+    if (!background) loadMaintenance();
     $('#new').disabled = false; statusBox.textContent = message;
   } catch (err) { if (seq === generation && !background) statusBox.textContent = err.message; }
 }
@@ -522,3 +524,90 @@ setInterval(refreshQueue,5000);
 document.addEventListener('visibilitychange',refreshQueue);
 
 function dueLabel(t){return t.due_at && needsAttention(t)?(Date.now()>Date.parse(t.due_at)?'Overdue':'Due')+' · '+t.due_at.slice(0,10)+' by 23:59 IST':'';}
+
+// Maintenance and vacancy
+let maintenance;
+async function maintenanceCall(action, fields = {}, message = '') {
+  try {
+    maintenance = await api(action,{product:experience,...fields});
+    renderMaintenance();
+    if (action !== 'maintenance-state') { await load(message); }
+  } catch (err) { statusBox.textContent = err.message; }
+}
+const loadMaintenance = () => experience && maintenanceCall('maintenance-state');
+const clockLabel = slot => { const [,day,time] = slot.split('/'); return displayDate(day)+' · '+time; };
+function renderMaintenance() {
+  const m = maintenance, fleet = m.fleet, unit = fleet?.unit_label || 'unit';
+  const form = $('#fleet-form');
+  if (fleet && !form.contains(document.activeElement)) { field(form,'units').value = fleet.units; field(form,'unit_label').value = fleet.unit_label; }
+  $('#fleet-note').textContent = fleet ? `${fleet.units} ${unit}s in service. Capacity on each affected departure drops in proportion to the ${unit}s that are down.`
+    : 'Enter how many units (for example rafts) you run before reporting one out of service.';
+  const days = [...new Set(state.slots.map(s=>s.day))].map(day=>[day,displayDate(day)]);
+  const outage = $('#outage-form');
+  options(field(outage,'start_day'),days,field(outage,'start_day').value);
+  options(field(outage,'end_day'),days,field(outage,'end_day').value);
+  outage.hidden = !fleet;
+  const list = $('#outage-list'); list.replaceChildren();
+  for (const o of m.outages) {
+    const row = node('div',undefined,'mt-row');
+    row.append(node('span',`${o.units_down} ${unit}${o.units_down>1?'s':''} down · ${o.starts} to ${o.ends}${o.reason?' · '+o.reason:''}`),
+      actionButton('Rebuild plan',()=>maintenanceCall('maintenance-replan',{outage:o.id},'Plan rebuilt from current bookings.')),
+      actionButton('Back in service',()=>maintenanceCall('maintenance-end',{outage:o.id},'Seats restored. Groups already moved keep their new times.')));
+    list.append(row);
+  }
+  const body = $('#capacity-days'); body.replaceChildren();
+  for (const d of m.days) {
+    const row = node('tr'), head = node('th',displayDate(d.day)); head.scope = 'row';
+    row.append(head,...[d.rounds,d.normal,d.capacity,d.booked,d.carried_in||0].map(v=>node('td',v)));
+    if (d.capacity < d.normal) row.className = 'mt-reduced';
+    body.append(row);
+  }
+  renderPlan(m.plan, unit);
+  const last = $('#last-plan'); last.replaceChildren();
+  if (m.last_plan) {
+    const head = node('div',undefined,'mt-plan-head');
+    head.append(node('h3','Last approved plan'),node('p',`${m.last_plan.notices.length} traveller update(s): `+
+      Object.entries(m.last_plan.notices.reduce((n,x)=>(n[x.status]=(n[x.status]||0)+1,n),{})).map(([k,v])=>`${v} ${k.replace('_',' ')}`).join(', ')));
+    last.append(head);
+    for (const r of m.last_plan.refunds) {
+      const row = node('div',undefined,'mt-row');
+      row.append(node('span',`Refund for ${r.booking}: ₹${r.amount} via ${r.gateway}`),tag(r.status,r.status==='processed'?'good':'warn'));
+      if (r.note) row.append(node('small',r.note));
+      last.append(row);
+    }
+  }
+}
+function renderPlan(plan, unit) {
+  const box = $('#plan'); box.replaceChildren();
+  if (!plan) return;
+  const head = node('div',undefined,'mt-plan-head');
+  if (!plan.items.length) {
+    head.append(node('h3','No group needs to move'),node('p','Every booking still fits after the capacity change.'));
+    box.append(head); return;
+  }
+  const s = plan.summary;
+  head.append(node('h3',`Suggested plan for ${plan.items.length} affected group(s)`),
+    node('p',`${s.delay} later round · ${s.extra_round} extra round · ${s.next_day} next day · ${s.refund} refund. Change any choice, then approve to move bookings, send WhatsApp updates and start refunds.`));
+  box.append(head);
+  for (const p of plan.problems) box.append(node('p',`${displayDate(p.day)} ${p.time} is still over by ${-p.remaining} seat(s).`,'empty'));
+  for (const item of plan.items) {
+    const row = node('div',undefined,'mt-row'), select = node('select');
+    select.setAttribute('aria-label','New plan for booking '+item.booking);
+    const choices = item.options.map(o=>[o.choice+'|'+o.slot,`${maintenance.labels[o.choice]}: ${displayDate(o.day)} ${o.time}${o.extra?' (new round)':''} · ${o.seats} seats free`]);
+    choices.push(['refund|',maintenance.labels.refund]);
+    options(select,choices,item.choice+'|'+(item.to_slot||''));
+    select.onchange = () => { const [choice,slot] = select.value.split('|'); maintenanceCall('maintenance-choose',{item:item.id,choice,slot:slot||null}); };
+    row.append(node('span',`${item.booking} · ${item.guests} guest(s) · was ${clockLabel(item.from_slot)}`),select);
+    box.append(row);
+  }
+  const actions = node('div',undefined,'mt-actions');
+  const approve = node('button','Approve and notify travellers','primary'); approve.type = 'button';
+  approve.disabled = plan.problems.length > 0;
+  approve.onclick = () => { approve.disabled = true; maintenanceCall('maintenance-approve',{plan:plan.id},'Plan approved. Bookings moved, travellers notified and refunds started.'); };
+  actions.append(approve,actionButton('Discard plan',()=>maintenanceCall('maintenance-discard',{plan:plan.id},'Plan discarded. Capacity stays reduced.')));
+  box.append(actions);
+}
+settingsForm('#fleet-form','maintenance-fleet',f=>({product:experience,units:field(f,'units').valueAsNumber,unit_label:field(f,'unit_label').value}),'Fleet saved.');
+settingsForm('#outage-form','maintenance-outage',f=>({product:experience,units_down:field(f,'units_down').valueAsNumber,
+  start_day:field(f,'start_day').value,start_time:field(f,'start_time').value,end_day:field(f,'end_day').value,end_time:field(f,'end_time').value,
+  reason:field(f,'reason').value,extra_times:field(f,'extra_times').value.split(/[ ,]+/).filter(Boolean)}),'Capacity reduced. Review the plan below before approving.');

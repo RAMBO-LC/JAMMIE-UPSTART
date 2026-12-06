@@ -22,6 +22,7 @@ import workspace_services
 import threading
 import winback
 import chat_booking
+import maintenance
 
 ROOT = Path(__file__).resolve().parent
 
@@ -152,6 +153,7 @@ def initialize():
         workspace_services.initialize(db)
         winback.initialize(db)
         chat_booking.initialize(db)
+        maintenance.initialize(db)
         for p in CATALOG:
             for offset in range(4):
                 day = str(date.today() + timedelta(days=offset + 1))
@@ -159,6 +161,7 @@ def initialize():
                 for i, hour in enumerate(hours):
                     sid = f"{p['id']}/{day}/{hour}"
                     db.execute("INSERT OR IGNORE INTO slots(id,product,day,time,capacity) VALUES(?,?,?,?,?)", (sid, p["id"], day, hour, [8, 4][i]))
+        maintenance.apply_all(db)
 
     db.close()
 
@@ -239,6 +242,9 @@ chat_booking.configure(inventory=inventory, catalogue=lambda db: catalogue(db),
                        check=booking_check,
                        record_booking=lambda db, ref, visitor, slot, p, guests, age: record_booking(db, ref, visitor, slot, p, guests, age),
                        ticket=operator_ticket)
+maintenance.configure(inventory=inventory, catalogue=lambda db: catalogue(db), owner=vendor_desk.owner,
+                      business_name=lambda db, vendor: vendor_desk.vendors(db).get(vendor, "Encore"),
+                      ticket=operator_ticket)
 
 
 def change(db, data, visitor):
@@ -256,6 +262,8 @@ def change(db, data, visitor):
             raise ValueError("Confirm the mock booking on the review form.")
         slot, p = booking_check(db, visitor, data.get("slot"), size, age, data.get("weights"))
         record_booking(db, ref, visitor, slot, p, size, age, data.get("coupon"))
+        if data.get("_wa_recipient"):
+            db.execute("INSERT OR IGNORE INTO booking_contacts VALUES(?,?)", (ref, data["_wa_recipient"]))
     elif action == "question":
         routed_vendor = vendor_desk.owner(product, db) if product else next((key for key,name in vendor_desk.vendors(db).items() if data.get("context","").startswith(name+" · ")), "")
         ref = data.get("query_ref")
@@ -436,6 +444,29 @@ def receive_whatsapp_text(db, message, secret):
             vendor_desk.queue_reply(db, ref, vendor, visitor, "WhatsApp", reply)
     db.execute("""INSERT INTO wa_jobs(ticket,recipient,business,context,question,reply,service_until)
         VALUES(?,?,?,'WhatsApp enquiry',?,?,?)""", (ref, recipient, business, content[:500], reply, deadline))
+
+
+def run_maintenance(data):
+    """Operator maintenance actions. Refunds go to the gateway and unpaid links are cancelled after commit."""
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if data.get("vendor") not in vendor_desk.vendors(db):
+            raise ValueError("Operator access to this business is required.")
+        result, refunds, released = maintenance.handle(db, data["vendor"], data)
+        business = vendor_desk.vendors(db)[data["vendor"]]
+        for hold in released:
+            if hold["channel"] == "WhatsApp" and hold["recipient"]:
+                queue_whatsapp(db, hold["recipient"], business, "Seats withdrawn",
+                               "Sorry, the departure you were holding lost seats because some equipment is out of service, "
+                               "so your hold was released and nothing was charged. Reply BOOK to pick another time.",
+                               hold["service_until"])
+    for hold in released:
+        chat_booking.cancel_link(hold)
+    if refunds:
+        maintenance.process_refunds(connection, refunds)
+        with connection() as db:
+            result = maintenance.state(db, data["vendor"], data.get("product", ""))
+    return result
 
 
 def expire_and_notify(now=None):
@@ -681,6 +712,7 @@ class Handler(BaseHTTPRequestHandler):
             with connection() as db:
                 db.execute("BEGIN IMMEDIATE")
                 settled = chat_booking.razorpay_event(db, payload, self.headers.get("X-Razorpay-Event-Id", ""))
+                maintenance.refund_event(db, payload)
                 notify_settlement(db, settled)
             self.api(200, {"ok": True})
         except (ValueError, TypeError, AttributeError):
@@ -762,6 +794,9 @@ class Handler(BaseHTTPRequestHandler):
             data["visitor"]=visitor=clean(visitor,60)
             if data.get("action") == "encore-discover":
                 self.api(200, discover_activity(clean(data.get("question"))))
+                return
+            if str(data.get("action","")).startswith("maintenance-"):
+                self.api(200, run_maintenance(data))
                 return
             candidate, model_attempted = None, False
             if data.get("action")=="vendor-answer":
@@ -881,6 +916,8 @@ if __name__ == "__main__":
         while True:
             try:
                 expire_and_notify()
+                maintenance.deliver_notices(connection)
+                maintenance.process_refunds(connection)
             except sqlite3.Error as exc:
                 print("Hold sweep failed:", exc, file=sys.stderr, flush=True)
             time.sleep(30)

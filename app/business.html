@@ -114,6 +114,23 @@
           <div class="table-wrap"><table><thead><tr><th>Departure</th><th>Booked seats</th><th>Vacant seats</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="inventory"></tbody></table></div>
           <p id="no-slots" class="empty" hidden>No departures match these filters.</p>
         </div>
+        <div class="card" id="maintenance"><div class="card-head"><h2>Maintenance and vacancy</h2>
+          <p>Mark equipment out of service. Departures shrink right away, and Encore drafts a plan for every group that no longer fits. Nobody is moved or messaged until you approve it.</p></div>
+          <form id="fleet-form" class="desk-form mt-inline"><label>Units in service<input name="units" type="number" min="1" max="500" required></label>
+            <label>Unit name<input name="unit_label" maxlength="20" placeholder="raft" required></label><button class="secondary">Save fleet</button>
+            <p id="fleet-note"></p></form>
+          <form id="outage-form" class="desk-form mt-grid"><h3>Report equipment out of service</h3>
+            <label>How many are down<input name="units_down" type="number" min="1" value="1" required></label>
+            <label>From<select name="start_day" required></select></label><label>From time<input name="start_time" type="time" value="00:00" required></label>
+            <label>Until<select name="end_day" required></select></label><label>Until time<input name="end_time" type="time" value="23:59" required></label>
+            <label>Extra rounds you could run (optional)<input name="extra_times" placeholder="16:00, 17:30"></label>
+            <label class="mt-wide">Reason (for your records)<input name="reason" maxlength="200" placeholder="Raft 3 punctured"></label>
+            <button class="primary">Reduce capacity and draft plan</button></form>
+          <div id="outage-list" class="list"></div>
+          <div class="table-wrap"><table><thead><tr><th>Day</th><th>Rounds</th><th>Seats normally</th><th>Seats now</th><th>Booked</th><th>Carried in</th></tr></thead><tbody id="capacity-days"></tbody></table></div>
+          <div id="plan"></div>
+          <div id="last-plan"></div>
+        </div>
       </section>
     </main>
   </div>
