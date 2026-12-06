@@ -16,7 +16,7 @@ def group_size(word):
 def requested_day(word):
     today = datetime.now(INDIA).date()
     weekdays = "monday tuesday wednesday thursday friday saturday sunday".split()
-    offset = 1 if word == "tomorrow" else (weekdays.index(word) - today.weekday()) % 7
+    offset = 0 if word == "today" else 1 if word == "tomorrow" else (weekdays.index(word) - today.weekday()) % 7
     return (today + timedelta(days=offset)).isoformat()
 
 

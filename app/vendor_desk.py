@@ -67,6 +67,14 @@ def initialize(db):
         db.execute("ALTER TABLE vendor_memory ADD COLUMN preference TEXT DEFAULT ''")
     if "slot" not in {r["name"] for r in db.execute("PRAGMA table_info(vendor_memory)")}:
         db.execute("ALTER TABLE vendor_memory ADD COLUMN slot TEXT")
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(vendor_memory)")}
+    for column in ("product", "day"):
+        if column not in columns:
+            db.execute(f"ALTER TABLE vendor_memory ADD COLUMN {column} TEXT")
+    # Associate older memory with its last recorded enquiry where possible.
+    db.execute("""UPDATE vendor_memory SET product=COALESCE(NULLIF(substr(slot,1,instr(slot,'/')-1),''),
+        (SELECT product FROM exchanges e WHERE e.vendor=vendor_memory.vendor AND e.visitor=vendor_memory.visitor
+         AND e.product!='' ORDER BY id DESC LIMIT 1),'') WHERE product IS NULL""")
     for table in ("wa_jobs", "wa_recipients"):
         if "service_until" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
             db.execute(f"ALTER TABLE {table} ADD COLUMN service_until INTEGER")
@@ -115,6 +123,30 @@ def published_match(rows, scope, question):
 def profiles(db):
     return {r["vendor"]:dict(r) for r in db.execute("SELECT * FROM bot_profiles")}
 
+def enquiry_context(db, data, products):
+    scope = data.get("product", "")
+    if scope and scope not in products:
+        raise ValueError("Choose this operator’s experience.")
+    row = db.execute("SELECT * FROM vendor_memory WHERE visitor=? AND vendor=?",
+                     (data["visitor"],data["vendor"])).fetchone()
+    memory = dict(row) if row else {}
+    text = data["question"].strip().casefold().rstrip("?.! ")
+    choice = re.fullmatch(r"(?:(?:switch|change) to |i want |let.s do )?([a-z ]+?)(?: only| instead)?", text)
+    # A traveller can explicitly narrow a mixed-history question to one activity.
+    current = re.search(r"this enquiry is only for ([a-z ]+?)(?:[.?!,]|$)", text)
+    activity = current[1] if current else choice[1] if choice else ""
+    matches = [key for key,p in products.items() if activity in (p["category"].casefold(), p["name"].casefold())]
+    selected = len(matches) == 1
+    if selected:
+        scope = matches[0]
+    elif not scope and ("product" not in data or text.startswith(("and for ", "what about ", "tomorrow", "same slot"))):
+        scope = memory.get("product") or ""
+    changed = bool(scope and memory.get("product") and scope != memory["product"])
+    return dict(data, product=scope, activity_request=selected and not current, new_activity=changed,
+                slot="" if selected else data.get("slot",""), trip="" if changed else data.get("trip",""),
+                context_memory={} if changed else memory)
+
+
 def evidence(db,data,products,clean):
     question=clean(data.get("question"))
     vendor=data.get("vendor")
@@ -130,7 +162,7 @@ def evidence(db,data,products,clean):
     return vendor_assistant.evaluate(db,data,products,VENDORS,owner,specific[0] if len(specific)==1 else None,enabled)
 
 
-def handle(db,data,products,clean,candidate=None):
+def handle(db,data,products,clean,candidate=None,model_attempted=False):
     vendor=data.get("vendor")
     if vendor not in VENDORS: raise ValueError("Select a business.")
     scope=data.get("product","")
@@ -243,6 +275,8 @@ def handle(db,data,products,clean,candidate=None):
         data=dict(item,active=data["enabled"])
     question=clean(data.get("question"))
     if action=="vendor-answer":
+        data=enquiry_context(db,data,products)
+        scope=data["product"]
         baseline,facts,updates=evidence(db,data,products,clean)
         decision=vendor_assistant.validated(candidate,baseline,facts)
         reason = decision["reason"]
@@ -253,11 +287,20 @@ def handle(db,data,products,clean,candidate=None):
                 break
         restricted = decision["escalate"] and (reason.startswith(vendor_assistant.REVIEW_PREFIX) or reason in (
             "Operator review required", "Operator or cross-vendor review", "Conflicting catalogue and published answer"))
-        if updates:
-            db.execute("""INSERT INTO vendor_memory(visitor,vendor,guests,weight,slot) VALUES(?,?,?,?,?)
-                ON CONFLICT(visitor,vendor) DO UPDATE SET guests=COALESCE(excluded.guests,guests),
-                weight=CASE WHEN ? THEN NULL ELSE COALESCE(excluded.weight,weight) END, slot=COALESCE(excluded.slot,slot)""",
-                (data["visitor"],vendor,updates.get("guests"),updates.get("weight"),updates.get("slot"),bool(updates.get("clear_weight"))))
+        if scope or updates:
+            db.execute("INSERT OR IGNORE INTO vendor_memory(visitor,vendor) VALUES(?,?)",(data["visitor"],vendor))
+            if data["new_activity"]:
+                db.execute("""UPDATE vendor_memory SET guests=NULL,weight=NULL,slot=NULL,day=NULL,preference=''
+                              WHERE visitor=? AND vendor=?""",(data["visitor"],vendor))
+            values = {key:updates[key] for key in ("guests","weight","slot","day") if key in updates}
+            if scope:
+                values["product"]=scope
+            if updates.get("clear_weight"):
+                values["weight"]=None
+            if values:
+                assignments=", ".join(key+"=?" for key in values)
+                db.execute(f"UPDATE vendor_memory SET {assignments} WHERE visitor=? AND vendor=?",
+                           (*values.values(),data["visitor"],vendor))
         match=None if decision["escalate"] else {"answer":decision["answer"]}
         reply = None if match else f"I’ve sent your question to {settings['handoff_owner']} at {VENDORS[vendor]}. The operator will follow up by the end of today (India time). You can track the enquiry in My trips."
         if reply and handoff_note:
@@ -290,7 +333,7 @@ def handle(db,data,products,clean,candidate=None):
             if channel=="WhatsApp" and data.get("_wa_recipient"):
                 db.execute("INSERT INTO wa_recipients(ticket,recipient) VALUES(?,?)",(ticket_id,data["_wa_recipient"]))
                 reply += " We’ll also send the resolution to your linked WhatsApp."
-        return {"answer":match["answer"] if match else None,"reply":reply,"ref":ref,"decision":decision,"source":"rules" if decision is baseline else "model","model":vendor_assistant.model_name() if decision is not baseline else None,"updates":updates}
+        return {"answer":match["answer"] if match else None,"reply":reply,"ref":ref,"decision":decision,"source":"rules" if decision is baseline else "model","fallback":bool(model_attempted and decision is baseline),"model":vendor_assistant.model_name() if decision is not baseline else None,"updates":updates,"product":scope,"new_activity":data["new_activity"]}
 
     answer=clean(data.get("answer"))
     variants=data.get("variants","")

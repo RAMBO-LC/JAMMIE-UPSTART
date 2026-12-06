@@ -18,43 +18,36 @@ The [experience directory](http://127.0.0.1:8787/#explore) also includes heritag
 
 ## Data and boundaries
 
-Five fictional operators share a catalogue of 19 sample experiences in five destinations. Prices, capacity, age limits and meeting points come from the demo fixtures. The server creates four upcoming dates on startup. Booking confirmation rechecks inventory, outstanding operator checks and age inside a single SQLite transaction. Operator replies, bookings and corrected preferences persist across server restarts. The server stores transcripts by traveller and vendor. Guest mode uses a browser-specific synthetic identity. Firebase mode uses a verified account across browsers. Availability and eligibility use deterministic checks. The local Qwen model interprets discovery requests. Bookings are fictional.
+Five fictional operators share a catalogue of 19 sample experiences in five destinations. Prices, capacity, age limits and meeting points come from the demo fixtures. The server creates four upcoming dates on startup. Booking confirmation rechecks inventory, outstanding operator checks and age inside a single SQLite transaction. Operator replies, bookings and corrected preferences persist across server restarts. The server stores transcripts and current enquiry details by traveller and vendor. In the Encore chat, try “tomorrow instead” and “and for 7 people?” to recheck the current activity. Changing from camping to “rafting only” starts fresh trip details. Refresh to resume the conversation. “Clear chat memory” clears that conversation and its saved trip details. Bookings and operator enquiries remain in My trips. “Ask a previous question” lets the traveller choose the exact question to send to another vendor. Guest mode uses a browser-specific synthetic identity. Firebase mode uses a verified account across browsers. Availability and eligibility use deterministic checks. The configured Groq model (`openai/gpt-oss-120b` by default) interprets discovery requests and vendor replies. Encore is no longer local-only for AI: chat messages and the trip/catalogue context sent with them go to Groq, so use mock data only. Bookings are fictional.
 
 Guest demo mode opens the OkGhumo operator console on loopback. Use Firebase mode to exercise customer and vendor access controls. To start with fresh fictional records, stop the server, move `.demo.sqlite3` to a backup filename, clear this origin’s browser storage, and restart.
 
 The visual reference is the supplied Bucketlistt homepage capture from 5 December 2026. Destination and experience photography excerpts come from that capture. The hero photograph comes from the public Bucketlistt homepage. The Encore storefront uses the earlier Bucketlistt layout with a photo category bar, full-width photo banner and destination rail. Orange accents and cream surfaces carry the Encore palette. The storefront, account pages and operator dashboard share the same category bar. Select a photo or label to open its experience listings. These assets are included as local visual references for the team’s prototype. Production use would need independently cleared imagery and branding.
 
-## Local Qwen vendor assistants
+## Groq vendor assistants and Encore Guide
 
 Splash Bungy (bungee), River Rocks Adventure (rafting and camping) and Why Not Fly (paragliding) use explicitly **mock** catalogues. Their rates, weight limits, inclusions, seats and rules are demonstration fixtures. Choose a listing in Encore Guide and select **Talk to their bot**. Try “rate kya hai?”, “ab 4 log”, “my weight is 72 kg” and “change my booking”.
 
-The local server accepts an OpenAI-compatible chat-completions API on loopback. Configure these environment variables on the **Encore server**:
+Chat messages and the current trip/catalogue context sent with them are transmitted to Groq's OpenAI-compatible API (`https://api.groq.com/openai/v1`). Use **mock data only** — never enter real customer names, phone numbers, medical details or payment info. The server reads `GROQ_API_KEY` from the environment or the git-ignored `app/.env` file, and never sends it to the browser. Configure these environment variables on the **Encore server**:
 
 | Setting | Default |
 |---|---|
-| `ENCORE_QWEN_ENDPOINT` | `http://localhost:11434/v1`. An empty value selects the offline rules. |
-| `ENCORE_QWEN_MODEL` | `qwen3.5:9b`. |
-| `ENCORE_QWEN_TIMEOUT` | 25 seconds, configurable from 0.1 to 30. |
-| `ENCORE_QWEN_API_KEY` | Leave unset for Ollama. Optional for a protected local runner. |
+| `GROQ_API_KEY` | Required for live Groq calls (set in `app/.env` or environment). When unset, the server falls back to offline rules. |
+| `ENCORE_GROQ_ENDPOINT` | `https://api.groq.com/openai/v1`. An empty value selects offline rules. |
+| `ENCORE_GROQ_MODEL` | `openai/gpt-oss-120b`. Any available Groq chat model supporting strict JSON Schema output. |
+| `ENCORE_GROQ_TIMEOUT` | 25 seconds, configurable from 0.1 to 30. |
 
-With Ollama running, install the model once and confirm its ID locally.
+Start `python3 server.py` from `app/`. Vendor replies and Encore Guide discovery use strict JSON Schema with an 800-token completion limit (`reasoning_effort: "low"` for `openai/gpt-oss` models). Each request contains one question and the facts for that turn. Missing API key, HTTP 429 rate limits, timeouts or invalid answers fall back automatically to server rules or a human follow-up.
 
-```sh
-ollama pull qwen3.5:9b
-ollama list
-```
-
-Start `python3 server.py` from `app/`. Vendor replies use JSON Schema, disable thinking, and have a 200-token output limit. Each request contains one question and the facts for that turn. To set a 2,048-token context when starting the Ollama service, run `OLLAMA_CONTEXT_LENGTH=2048 ollama serve`. Check the active context with `ollama ps`. A runner error, timeout or invalid answer falls back to server rules or a human follow-up.
-
-The existing `vendor-answer` response now includes `decision` with `intent`, `answer`, `facts_used`, `escalate` and `reason`, plus a separate `source` field (`model` or `rules`). Only relevant vendor facts and the current question enter the prompt. The server accepts complete approved statements, re-reads inventory after inference, and owns all mutations. Medical, weather, refund, dispute, exception and transfer requests go to staff. Group size, stated weight and saved preferences are keyed by traveller and vendor. A traveller may explicitly re-ask a previous question at another vendor. The new vendor receives only the selected text.
+The existing `vendor-answer` response now includes `decision` with `intent`, `answer`, `facts_used`, `escalate` and `reason`, plus `source` (`model` or `rules`) and `fallback` (`true` when a model call was attempted and fell back). Only relevant vendor facts and the current question enter the prompt. The server accepts complete approved statements, re-reads inventory after inference, and owns all mutations. Medical, weather, refund, dispute, exception and transfer requests go to staff. Group size, stated weight and saved preferences are keyed by traveller and vendor. A traveller may explicitly re-ask a previous question at another vendor. The new vendor receives only the selected text.
 
 Booking requires the traveller to confirm on the review form. For weight-limited mock experiences the form requires one weight per guest. Capacity, sales state, holds, age and any applicable weight rule are rechecked in the booking transaction.
 
-Run `python3 -m unittest -v test_vendor_assistant` from `app/` for isolated SQLite/HTTP regression and simulated-runner cases. No installed model or external account is needed for this suite.
+Run `python3 -m unittest -v test_vendor_assistant` from `app/` for isolated SQLite/HTTP regression and simulated-runner cases. No external API key or network access is needed for this suite.
 
 In the guide or a vendor chat, try **Akshay Kumar meme**, **3 Idiots ka meme bhejo**, **Baburao GIF**, or **filmy meme dikhao**. New reactions use credited GIPHY clips with original Hinglish captions. The chat adds a topic-specific emoji to simple price, food, duration and meeting-point answers. A short joke and occasional matching film reaction follow the verified facts. Operational and human-review replies use plain text. Animation needs internet access. The caption and source remain available if a clip fails to load, and reduced-motion mode displays the caption. Earlier messages keep their local illustrated GIFs.
 
-Run `python3 app/tests/live_vendor_api.py` from the repository root to check the supplied queries and supplemental cases through the storefront API with local Ollama. The harness uses temporary mock inventory and checks all five operator dashboards. A fixture that requires an unpublished policy can fail while the assistant correctly assigns it to staff.
+Run `python3 app/tests/live_vendor_api.py` from the repository root to check the 36 supplied queries and 6 supplemental cases through the storefront API against Groq (paced to respect rate limits). The harness uses temporary mock inventory and checks all five operator dashboards. A fixture that requires an unpublished policy can fail while the assistant correctly assigns it to staff.
 
 ## Vendor assistants
 
@@ -110,7 +103,7 @@ Operators can add a custom business rule under **Business rules**, or a custom q
 
 Open Encore on the customer storefront, ask “I want to do bungee jumping”, pick a vendor card and ask “What slots are available?” Cards show the vendor, bot name, avatar, and listing. Operators edit the card under Workspace controls.
 
-Encore Guide and the vendor assistants use the same local Ollama endpoint and model settings above. Guide searches return catalogue categories. Vendor chats use the selected operator’s approved facts and live inventory. Replies show the model ID when the server accepts Qwen’s result. Literal category search and vendor rules also work offline.
+Encore Guide and the vendor assistants use the same Groq endpoint and model settings above. Guide searches return catalogue categories. Vendor chats use the selected operator’s approved facts and live inventory. Replies show the model ID when the server accepts Groq’s result. Literal category search and vendor rules also work offline or on fallback.
 
 ## Firebase signup
 

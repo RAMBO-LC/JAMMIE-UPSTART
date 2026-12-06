@@ -1,4 +1,4 @@
-"""Run supplemental storefront acceptance cases against the real local Ollama service."""
+"""Run official 36 and supplemental storefront acceptance cases against Groq."""
 import csv
 from datetime import date, timedelta
 import json
@@ -14,8 +14,13 @@ import time
 from urllib import request
 
 APP = Path(__file__).resolve().parents[1]
-MODEL = "qwen3.5:9b"
-ENDPOINT = "http://localhost:11434/v1"
+sys.path.insert(0, str(APP))
+import server
+
+server.load_env_file(APP / ".env")
+MODEL = os.getenv("ENCORE_GROQ_MODEL", "openai/gpt-oss-120b")
+ENDPOINT = os.getenv("ENCORE_GROQ_ENDPOINT", "https://api.groq.com/openai/v1")
+PACE_SECONDS = float(os.getenv("ENCORE_PACE_SECONDS", "3.6"))
 VENDORS = ("splash", "rocks", "why-fly", "okghumo", "ridge")
 # Freeze questions, classifications, citation IDs and acceptable complete answers before running.
 SPLASH_PRICE = (
@@ -33,22 +38,27 @@ CASES = (
 )
 
 
-def run_cases(directory, endpoint, cases):
+def run_cases(directory, endpoint, cases, api_key=None):
     key = secrets.token_hex(32)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
     env = dict(os.environ, AIDEX_MODE="gateway", AIDEX_GATEWAY_KEY=key,
-               AIDEX_DB=str(directory / f"{port}.sqlite3"), ENCORE_QWEN_MODEL=MODEL,
-               ENCORE_QWEN_ENDPOINT=endpoint)
+               AIDEX_DB=str(directory / f"{port}.sqlite3"), ENCORE_GROQ_MODEL=MODEL,
+               ENCORE_GROQ_ENDPOINT=endpoint,
+               GROQ_API_KEY=os.environ.get("GROQ_API_KEY", "") if api_key is None else api_key)
 
-    def action(data, operator=""):
+    def action(data, operator="", visitor="qa-setup"):
         headers = {"Content-Type": "application/json", "X-Aidex-Gateway-Key": key,
-                   "X-Aidex-Visitor": "qa-" + case_id, "X-Aidex-Operator": operator}
+                   "X-Aidex-Visitor": visitor, "X-Aidex-Operator": operator}
         req = request.Request(base + "/api/action", json.dumps(data).encode(), headers)
         with request.urlopen(req, timeout=40) as response:
             return json.load(response)
+
+    def pace(res):
+        if endpoint and (res.get("source") == "model" or res.get("fallback")):
+            time.sleep(PACE_SECONDS)
 
     proc = subprocess.Popen([sys.executable, APP / "server.py", str(port)], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -63,25 +73,26 @@ def run_cases(directory, endpoint, cases):
                 time.sleep(.05)
         rows = []
         for case_id, vendor, product, question, intent, citations, answers, patterns, should_escalate in cases:
+            visitor = "qa-" + case_id
             tomorrow = (date.today() + timedelta(days=1)).isoformat()
             slot = f"{product}/{tomorrow}/09:00"
             extra = {}
             if case_id == "SB-11":
-                action(dict(action="vendor-answer", vendor=vendor, product=product, question="4 people", slot=slot))
+                pace(action(dict(action="vendor-answer", vendor=vendor, product=product, question="4 people", slot=slot), visitor=visitor))
             if case_id == "WF-09":
-                action(dict(action="vendor-answer", vendor=vendor, product=product, question="70 kg"))
+                pace(action(dict(action="vendor-answer", vendor=vendor, product=product, question="70 kg"), visitor=visitor))
             if case_id in ("SB-06", "WF-09"):
                 action(dict(action="book", product=product, reference="qa-" + case_id, slot=slot,
-                            guests=1, age=22, weights=[70], confirmed=True))
+                            guests=1, age=22, weights=[70], confirmed=True), visitor=visitor)
             start = time.monotonic()
-            result = action(dict(action="vendor-answer", vendor=vendor, product=product, question=question, **extra))
+            result = action(dict(action="vendor-answer", vendor=vendor, product=product, question=question, **extra), visitor=visitor)
             seconds = round(time.monotonic() - start, 3)
             decision = result["decision"]
             escalated = decision["escalate"]
             reply = result["reply"] or result["answer"]
             tickets, reports, notes = [], [], []
             for desk in VENDORS:
-                data = action(dict(action="vendor-desk", vendor=desk), operator=desk)
+                data = action(dict(action="vendor-desk", vendor=desk), operator=desk, visitor=visitor)
                 for ticket in data["tickets"]:
                     if ticket["query_ref"] == result["ref"]:
                         tickets.append(desk)
@@ -107,10 +118,13 @@ def run_cases(directory, endpoint, cases):
                 checks["group update"] = result["updates"].get("guests") == {"SB-02":4, "SB-11":7, "RR-07":9}[case_id]
             if case_id == "SB-11":
                 checks["same slot"] = tomorrow in reply
+            mode = "model" if result["source"] == "model" else "fallback" if result.get("fallback") else "rules"
             rows.append(dict(id=case_id, question=question, reply=reply, escalated=escalated,
-                             source=result["source"], seconds=seconds, intent=decision["intent"], notes=notes,
+                             source=result["source"], fallback=bool(result.get("fallback")), mode=mode,
+                             seconds=seconds, intent=decision["intent"], notes=notes,
                              facts_used=decision["facts_used"], ref=result["ref"], tickets=tickets,
                              reports=reports, failed=[name for name, ok in checks.items() if not ok]))
+            pace(result)
         return rows
     finally:
         proc.terminate()
@@ -118,10 +132,17 @@ def run_cases(directory, endpoint, cases):
 
 
 def main():
-    with request.urlopen(ENDPOINT + "/models", timeout=5) as response:
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("Set GROQ_API_KEY in the environment or app/.env before running live Groq checks.")
+    req = request.Request(
+        ENDPOINT.rstrip("/") + "/models",
+        headers={"Authorization": "Bearer " + api_key, "User-Agent": "Encore/1.0"},
+    )
+    with request.urlopen(req, timeout=15) as response:
         models = json.load(response)["data"]
     if MODEL not in {item["id"] for item in models}:
-        raise RuntimeError(f"Ollama is missing {MODEL}")
+        raise RuntimeError(f"Groq is missing {MODEL}")
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as unreachable:
         # Reserve the port without listening so the storefront receives a real connection refusal.
         unreachable.bind(("127.0.0.1", 0))
@@ -139,8 +160,22 @@ def main():
                     product = "rocks-camp"
                 official.append((case_id, vendor, product, question, intent, None, None,
                                  terms.split(";"), escalate == "yes"))
-        rows = run_cases(Path(tmp), ENDPOINT, official + supplemental[:-1]) + run_cases(Path(tmp), offline, supplemental[-1:])
-    print(json.dumps(rows, ensure_ascii=False, indent=2))
+        official_rows = run_cases(Path(tmp), ENDPOINT, official)
+        supp_rows = run_cases(Path(tmp), ENDPOINT, supplemental[:-1]) + run_cases(Path(tmp), offline, supplemental[-1:], api_key="")
+    rows = official_rows + supp_rows
+    summary = {
+        "model": MODEL,
+        "official_passed": sum(not r["failed"] for r in official_rows),
+        "official_total": len(official_rows),
+        "supplemental_passed": sum(not r["failed"] for r in supp_rows),
+        "supplemental_total": len(supp_rows),
+        "modes": {
+            "model": sum(r["mode"] == "model" for r in rows),
+            "fallback": sum(r["mode"] == "fallback" for r in rows),
+            "rules": sum(r["mode"] == "rules" for r in rows),
+        },
+    }
+    print(json.dumps({"summary": summary, "rows": rows}, ensure_ascii=False, indent=2))
     return int(any(row["failed"] for row in rows))
 
 

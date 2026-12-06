@@ -19,7 +19,7 @@ function randomId() {
 let visitor = saved('visitor',null) || 'Guest-'+randomId().slice(0,8);
 store('visitor',visitor);
 let db, generation=0, operatorTab='Enquiries', inventoryFilter='', noticeTimer, bookingReference;
-let drafts=saved('drafts',{}), history=saved('chat',[]), pending=saved('pending',null);
+let drafts=saved('drafts-'+visitor,{}), history=[], pending=null;
 const route=()=>location.hash.slice(1).split('?')[0] || 'home';
 const params=()=>new URLSearchParams(location.hash.split('?')[1] || '');
 const product=id=>db.products.find(p=>p.id===id);
@@ -34,8 +34,9 @@ async function fetchState(desk=route()==='operator'){
   const state=await response.json();
   if(state.visitor && state.visitor!==visitor) {
     visitor=state.visitor;
-    history=[];threads={};activeVendor='';selectedExperience='';drafts={};pending=null;
-    store('visitor',visitor);store('chat',history);store('drafts',drafts);store('pending',null);
+    history=[];threads=saved('threads-'+visitor,{});activeVendor='';selectedExperience='';
+    drafts=saved('drafts-'+visitor,{});pending=null;waitingQuestion='';
+    store('visitor',visitor);
     store('notification-cursor',0);
   }
   return state;
@@ -105,7 +106,7 @@ function checkForm(){
   const f=$('#booking');if(!f)return;
   const p=product(params().get('id')),d=draft(p),s=db.slots.find(s=>s.id===f.elements.namedItem('slot').value);
   if(f.elements.namedItem('weights'))d.weights=f.elements.namedItem('weights').value;
-  Object.assign(d,{slot:f.elements.namedItem('slot').value,guests:f.elements.namedItem('guests').value,age:f.elements.namedItem('age').value});store('drafts',drafts);
+  Object.assign(d,{slot:f.elements.namedItem('slot').value,guests:f.elements.namedItem('guests').value,age:f.elements.namedItem('age').value});store('drafts-'+visitor,drafts);
   const count=Number(d.guests), age=Number(d.age);
   const held=db.tickets.some(t=>t.visitor===visitor && t.product===p.id && t.hold);
   const weights=(d.weights||'').split(',').map(Number);
@@ -142,7 +143,7 @@ function operator(){
   }
   if(operatorTab==='Bookings') content=db.bookings.map(b=>bookingCard(b,true)).join('')||'<div class="empty">Confirmed bookings will appear here.</div>';
   if(operatorTab==='Customer memory')content=db.memories.map(m=>'<form class="panel stack edit-memory" data-visitor="'+escape(m.visitor)+'"><h3>'+escape(m.visitor)+'</h3><label class="field">Current experience<select name="product"><option value="">No selection</option>'+db.products.map(p=>'<option value="'+p.id+'" '+(p.id===m.product?'selected':'')+'>'+p.name+'</option>').join('')+'</select></label><label class="field">Customer-stated preference<textarea name="preference" maxlength="250">'+escape(m.preference)+'</textarea></label><button class="secondary">Save correction</button></form>').join('')||'<div class="empty">When a traveller selects an experience or saves a preference, it appears here.</div>';
-  return '<section class="wrap page"><a class="crumb" href="#home">← Customer storefront</a><h1>Marketplace operations</h1><a class="secondary" href="/business.html">Open operator dashboard →</a><p class="stats"><span><b>'+open.length+'</b> open enquiries</span><span><b>'+db.bookings.filter(b=>b.status==='Confirmed').length+'</b> confirmed bookings</span><span>Local demo workspace</span></p><div class="row"><div class="tabs">'+['Enquiries','Departures','Bookings','Customer memory'].map(t=>'<button data-do="tab" data-tab="'+t+'" aria-pressed="'+(t===operatorTab)+'">'+t+'</button>').join('')+'</div><button class="secondary" data-do="refresh">Refresh</button></div>'+content+'</section>';
+  return '<section class="wrap page"><a class="crumb" href="#home">← Customer storefront</a><h1>Marketplace operations</h1><a class="secondary" href="/business.html">Open operator dashboard →</a><p class="stats"><span><b>'+open.length+'</b> open enquiries</span><span><b>'+db.bookings.filter(b=>b.status==='Confirmed').length+'</b> confirmed bookings</span><span>Mock demo workspace</span></p><div class="row"><div class="tabs">'+['Enquiries','Departures','Bookings','Customer memory'].map(t=>'<button data-do="tab" data-tab="'+t+'" aria-pressed="'+(t===operatorTab)+'">'+t+'</button>').join('')+'</div><button class="secondary" data-do="refresh">Refresh</button></div>'+content+'</section>';
 }
 function missing(){return '<section class="wrap page"><h1>Experience not found</h1><a class="link" href="#explore">Browse experiences →</a></section>';}
 function guide(){
@@ -184,7 +185,7 @@ let activeVendor='', waitingQuestion='', selectedExperience='';
 let threads=saved('threads-'+visitor,{});
 let chatVisitor='';
 function persistThread(){
-  threads[activeVendor]={messages:history,experience:selectedExperience,channel:$('#reply-route').value};
+  threads[activeVendor]={...threads[activeVendor],messages:history,experience:selectedExperience,channel:$('#reply-route').value};
   store('threads-'+visitor,threads);
 }
 function enterThread(id,experienceId){
@@ -192,6 +193,9 @@ function enterThread(id,experienceId){
   store('last-thread-'+visitor,id);
   const thread=threads[id];
   history=thread?.messages || [];
+  if(experienceId && thread?.experience && experienceId!==thread.experience){
+    delete drafts[experienceId];store('drafts-'+visitor,drafts);
+  }
   selectedExperience=experienceId || thread?.experience || '';
   waitingQuestion='';pending=null;
   $('#saved-questions').open=false;
@@ -216,8 +220,7 @@ function updateChatIdentity() {
   selector.dataset.vendor=activeVendor;
   selector.value=routes.some(r=>r.channel===previous)?previous:'My trips';
   $('#reply-route-label').hidden=!routes.length;
-  $('#chat .chat-head strong').textContent = activeVendor ? botLabel() : 'Encore Guide';
-  $('#chat .chat-head small').textContent = activeVendor ? db.vendors[activeVendor]+' · '+(chatProduct()?.name || 'Fictional booking demo') : 'Fictional booking demo';
+  $('#chat-context').textContent = [activeVendor ? db.vendors[activeVendor].replace(/ \(mock\)$/i,'') : 'Encore Guide',chatProduct()?.name.replace(/ \(mock\)$/i,''),'Mock data only · Messages and context go to Groq'].filter(Boolean).join(' · ');
 }
 let messageWrites=Promise.resolve();
 const memeCaptions = [
@@ -340,7 +343,7 @@ function drawChat(){
       card.append(talk);log.children[index].append(card);
     }
   });
-  for(const t of db.tickets.filter(t=>t.visitor===visitor && t.reply && activeVendor && (product(t.product)?.vendor===activeVendor || (!t.product && t.context.startsWith(db.vendors[activeVendor]+' · '))))){
+  for(const t of db.tickets.filter(t=>t.visitor===visitor && t.reply && activeVendor && !threads[activeVendor]?.clearedReplies?.includes(t.id) && (product(t.product)?.vendor===activeVendor || (!t.product && t.context.startsWith(db.vendors[activeVendor]+' · '))))){
     const reply=document.createElement('div');reply.className='bubble';
     reply.textContent='Operator reply · '+t.question+' — '+t.reply;
     log.append(reply);
@@ -368,9 +371,12 @@ async function openChat(pageState){
   }
   const listing=route()==='experience'?product(params().get('id')):null;
   const last=saved('last-thread-'+visitor,'');
-  const target=listing?.vendor ?? (chatVisitor===visitor?activeVendor:(inline && db.vendors[last]?last:''));
+  const target=listing?.vendor ?? (chatVisitor===visitor?activeVendor:(db.vendors[last]?last:''));
   if(chatVisitor!==visitor || (!sendingChat && (target!==activeVendor || (listing && listing.id!==selectedExperience)))){
-    enterThread(target,listing?.id);
+    const previous=threads[target];
+    const experience=listing && previous?.originListing===listing.id ? previous.experience : listing?.id;
+    enterThread(target,experience);
+    if(listing){threads[target].originListing=listing.id;persistThread();}
     chatVisitor=visitor;
   }else{
     updateChatIdentity();drawChat();
@@ -390,14 +396,19 @@ async function chatAnswer(raw){
   const text=raw.trim();if(!text)return 'contact';
   say(text,'me');db=await fetchState();updateChatIdentity();let p=chatProduct();
   const choice=Object.entries(db.vendors).find(([,name])=>name.toLowerCase()===text.toLowerCase());
-  if(choice){await switchVendor(choice[0]);return 'contact';}
+  if(choice){
+    const question=activeVendor?'':waitingQuestion;
+    await switchVendor(choice[0]);
+    if(question){say(question,'me');await askVendor(question,chatProduct());}
+    return 'contact';
+  }
   const query=text.toLowerCase().replace(/[.!?]+$/,'').trim();
   if(pending && /^(yes|send|send to operator|please send)$/.test(query)){
-    await action({action:'question',...pending});pending=null;store('pending',null);db=await fetchState();
+    await action({action:'question',...pending});pending=null;db=await fetchState();
     say(db.vendors[activeVendor]+' owns the follow-up. Your question and trip details are saved. You can leave now and read the answer in My trips.','desk',{href:'#trips',label:'Track enquiry'});
     if(['trips','operator','experience'].includes(route()))render();return 'contact';
   }
-  if(pending){pending=null;store('pending',null);if(/^(no|cancel|keep exploring)$/.test(query)){say('You can keep browsing or check another departure.');return 'contact';}}
+  if(pending){pending=null;if(/^(no|cancel|keep exploring)$/.test(query)){say('You can keep browsing or check another departure.');return 'contact';}}
   if(/^(?:show |view |open |check )?(?:me )?(?:my )?(?:bills?|trips?|bookings?|invoices?)$/.test(query)){
     const own=db.bookings.filter(b=>b.visitor===visitor && (!activeVendor || product(b.slot.split('/')[0])?.vendor===activeVendor));
     say(own.length?own.slice(0,4).map(b=>product(b.slot.split('/')[0]).name+' · '+b.guests+' guest(s) · '+money(b.total)+' · '+b.status).join('\n'):'You have no demo bookings yet.','desk',{href:'#trips',label:'View trips & bills'});return 'answered';
@@ -488,27 +499,34 @@ function presentVendorAnswer(result){
 }
 async function askVendor(question,p,operatorReview=false){
   const selection=p?draft(p):null;
-  const slot=selection && db.slots.find(s=>s.id===selection.slot);
-  const trip=p?[p.name,slot && slot.day,slot && slot.time,selection.guests+' guest(s)'].filter(Boolean).join(' · '):'';
-  const response=await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor,action:'vendor-answer',vendor:activeVendor,product:p?.id||'',slot:p?draft(p).slot:'',question,trip,operator_review:operatorReview,channel:$('#reply-route').value})});
-  const result=await response.json();if(!response.ok)throw Error(result.error);
-  if(p && result.updates && Object.keys(result.updates).length){
-    const d=draft(p);
-    if(result.updates.guests)d.guests=result.updates.guests;
-    if(result.updates.clear_weight)d.weights='';
-    if(result.updates.weight)d.weights=String(result.updates.weight);
-    store('drafts',drafts);
+  const formVisible=p && route()==='experience' && params().get('id')===p.id;
+  const slotId=selection?.chatSlot || (formVisible && !selection.chatDate ? selection.slot : '');
+  const slot=slotId && db.slots.find(s=>s.id===slotId);
+  const trip=p?[p.name,slot?.day || selection.chatDate,slot?.time,selection.guests+' guest(s)'].filter(Boolean).join(' · '):'';
+  const result=await action({action:'vendor-answer',vendor:activeVendor,product:p?.id||'',slot:slotId||'',question,trip,operator_review:operatorReview,channel:$('#reply-route').value});
+  if(result.product){
+    p=product(result.product);
+    selectedExperience=p.id;
+    if(result.new_activity)delete drafts[p.id];
+    const d=draft(p), updates=result.updates;
+    if(updates.guests)d.guests=updates.guests;
+    if(updates.clear_weight)d.weights='';
+    if(updates.weight)d.weights=String(updates.weight);
+    if(updates.day){
+      d.chatDate=updates.day;
+      d.chatSlot=updates.slot;
+      d.slot=updates.slot || departures(p.id).find(s=>s.day===updates.day)?.id || '';
+    }
+    store('drafts-'+visitor,drafts);
+    updateChatIdentity();
     if(route()==='experience')render();
   }
   if(result.answer) presentVendorAnswer(result);
   else {say(result.reply,'desk',{href:'#trips',label:'Track enquiry'});db=await fetchState();if(route()==='experience')render();}
 }
 async function switchVendor(id, experienceId=''){
-  const question=waitingQuestion;
   persistThread();
   enterThread(id,experienceId);
-  if(question && id){if(sendingChat){say(question,'me');await askVendor(question,chatProduct());}else await sendChat(question);}
-
 }
 function drawSavedQuestions(){
   const panel=$('#saved-questions'), list=panel.querySelector('div');
@@ -541,6 +559,11 @@ document.addEventListener('change',event=>{
       const p=product(params().get('id')), list=departures(p.id).filter(s=>s.day===target.value);
       $('#booking').elements.namedItem('slot').innerHTML=slotOptions(p,target.value,(list.find(s=>!s.cancelled&&!s.paused&&s.remaining>0)||list[0])?.id);
     }
+    if(['day','slot'].includes(target.name)){
+      const selection=draft(product(params().get('id')));
+      selection.chatSlot=$('#booking').elements.namedItem('slot').value;
+      selection.chatDate=$('#booking').elements.namedItem('day').value;
+    }
     checkForm();
   }
 });
@@ -563,7 +586,6 @@ async function sendChat(message){
         await action({action:'vendor-turn',vendor,product:productId,outcome,id,channel:$('#reply-route').value,...detail});
         if (outcome === 'pending' && pending) {
           pending.query_ref = id;
-          store('pending',pending);
         }
       }
       catch { notice('Chat activity could not be saved to the dashboard.'); }
@@ -577,6 +599,24 @@ document.addEventListener('click',async e=>{
   try{
     switch(b.dataset.do){
       case 'vendor-offer':if(!sendingChat){waitingQuestion='';await switchVendor(product(b.dataset.id).vendor,b.dataset.id);$('#message').focus();}break;
+      case 'clear-memory':{
+        if(sendingChat)break;
+        const vendor=activeVendor;
+        if(!window.confirm('Clear the messages and saved trip details in this chat with '+(db.vendors[vendor] || 'Encore')+'? Your bookings and operator enquiries will stay in My trips.'))break;
+        sendingChat=true;
+        try{
+          await messageWrites;
+          await action({action:'clear-chat-memory',vendor});
+          threads[vendor]={clearedReplies:db.tickets.filter(t=>t.reply && t.visitor===visitor && (product(t.product)?.vendor===vendor || (!t.product && db.vendors[vendor] && t.context.startsWith(db.vendors[vendor]+' · ')))).map(t=>t.id)};
+          for(const key of Object.keys(drafts))if(product(key)?.vendor===vendor)delete drafts[key];
+          store('drafts-'+visitor,drafts);
+          db=await fetchState(false);
+          enterThread(vendor);
+          if(route()==='experience')render();
+          notice('Chat memory cleared.');
+        }finally{sendingChat=false;}
+        break;
+      }
       case 'chat':await openChat();break;
       case 'close-chat':$('#chat').close();break;
       case 'prompt':await sendChat(b.dataset.text);break;

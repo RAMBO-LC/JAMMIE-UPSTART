@@ -6,6 +6,7 @@ import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
 import unittest
+import uuid
 from pathlib import Path
 from urllib import error, request
 from unittest.mock import patch
@@ -20,7 +21,7 @@ class Demo(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         db=patch.object(server,"DB",Path(self.temp.name)/"demo.sqlite")
         db.start(); self.addCleanup(db.stop)
-        env=patch.dict(os.environ,{"ENCORE_QWEN_ENDPOINT":""})
+        env=patch.dict(os.environ,{"ENCORE_GROQ_ENDPOINT":"","GROQ_API_KEY":""})
         env.start(); self.addCleanup(env.stop)
         server.initialize()
         class QuietHandler(server.Handler):
@@ -124,6 +125,76 @@ class Demo(unittest.TestCase):
         self.assertIn("14:00: 6 seats available", reply["answer"])
         self.assertIn("7 does not fit", reply["answer"])
 
+    def test_followup_replaces_group_and_rechecks_new_date(self):
+        with server.connection() as db:
+            first, second = [r[0] for r in db.execute(
+                "SELECT DISTINCT day FROM slots WHERE product='splash-jump' ORDER BY day LIMIT 2")]
+        self.ask(f"availability on {first} at 14:00")
+        self.ask("4 people")
+        self.assertIn(second,self.ask(second+" instead")["answer"])
+        with server.connection() as db:
+            db.execute("UPDATE slots SET capacity=6 WHERE product='splash-jump' AND day=?",(second,))
+        reply=self.ask("and for 7 people?")["answer"]
+        self.assertIn(second,reply)
+        self.assertNotIn(first,reply)
+        self.assertIn("6 seats available. A group of 7 does not fit",reply)
+        self.assertIn("No mock departure",self.ask("2099-12-30 instead")["answer"])
+        self.assertIn("2099-12-30",self.ask("and for 2 people?")["answer"])
+
+    def test_weight_correction_survives_reopen_and_rechecks(self):
+        self.ask("60 kg")
+        server.initialize()
+        self.assertIn("At 60 kg",self.ask("weight limit")["answer"])
+        self.assertIn("outside",self.ask("actually 110 kg")["answer"])
+        self.assertNotIn("60 kg",self.ask("weight limit")["answer"])
+        self.assertNotIn("At 110 kg",self.ask("weight limit",visitor="another")["answer"])
+
+    def test_new_rafting_enquiry_discards_camping_context(self):
+        def ask(text,product):
+            return self.action(action="vendor-answer",vendor="rocks",product=product,question=text)
+        ask("4 people","rocks-camp")
+        self.action(action="vendor-preference",vendor="rocks",preference="a tent for four")
+        changed=ask("rafting only","rocks-camp")
+        self.assertTrue(changed["new_activity"])
+        self.assertEqual(changed["product"],"rocks-raft")
+        self.assertIn("group of 1 fits",changed["answer"])
+        self.assertNotIn("camp",changed["answer"].lower())
+        self.assertEqual(self.action(action="vendor-preference",vendor="rocks")["preference"],"")
+        self.assertIn("group of 7",ask("and for 7 people?","")["answer"])
+        self.assertIn("group of 1",ask("check slots","rocks-camp")["answer"])
+        compound=ask("We discussed camping last month, but this enquiry is only for rafting. Why does my quote include a tent?", "rocks-camp")
+        self.assertEqual(compound["product"],"rocks-raft")
+        self.assertTrue(compound["decision"]["escalate"])
+
+    def test_clear_one_conversation_and_explicit_question_reuse(self):
+        def say(guest,vendor,question):
+            self.action(action="thread-message",visitor=guest,vendor=vendor,
+                        message=dict(id=str(uuid.uuid4()),who="me",sender="Traveller",text=question))
+        def messages(guest):
+            return [(r["vendor"],json.loads(r["content"])["text"]) for r in
+                    self.action(action="thread-history",visitor=guest)["messages"]]
+        say("alice","splash","7 people")
+        self.ask("7 people",visitor="alice")
+        say("alice","rocks","cost")
+        say("bob","splash","2 people")
+        self.ask("2 people",visitor="bob")
+        self.assertEqual(messages("alice"),[("splash","7 people"),("rocks","cost")])
+        self.assertIn("group of 1",self.ask("check slots","rocks","rocks-raft",visitor="alice")["answer"])
+        # Reuse only the chosen question in the target conversation.
+        say("alice","rocks","7 people")
+        self.assertIn("group of 7",self.ask("7 people","rocks","rocks-raft",visitor="alice")["answer"])
+        self.ask("I had surgery recently. Can I still jump?",visitor="alice")
+        for _ in range(2):
+            self.action(action="clear-chat-memory",vendor="splash",visitor="alice")
+        server.initialize()
+        self.assertEqual(messages("alice"),[("rocks","cost"),("rocks","7 people")])
+        self.assertEqual(messages("bob"),[("splash","2 people")])
+        self.assertIn("group of 1",self.ask("check slots",visitor="alice")["answer"])
+        self.assertIn("group of 2",self.ask("check slots",visitor="bob")["answer"])
+        self.assertIn("group of 7",self.ask("check slots","rocks","rocks-raft",visitor="alice")["answer"])
+        with server.connection() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tickets WHERE visitor='alice'").fetchone()[0],1)
+
     def test_unsupported_information_stays_with_operator(self):
         for question, vendor, product in (
             ("Are photos and videos included in the price?", "splash", "splash-jump"),
@@ -174,10 +245,10 @@ class Demo(unittest.TestCase):
         with patch.object(va,"model_reply",return_value=other): self.assertEqual(self.ask("price"),other)
 
     def test_guide_uses_only_catalogue_categories(self):
-        with patch.object(va,"local_json",return_value={"categories":["Rafting"]}):
+        with patch.object(va,"model_json",return_value={"categories":["Rafting"]}):
             result=self.action(action="encore-discover",question="paddle through rapids")
             self.assertEqual((result["categories"],result["source"]),(["Rafting"],"model"))
-        with patch.object(va,"local_json",return_value={"categories":["invented activity"]}):
+        with patch.object(va,"model_json",return_value={"categories":["invented activity"]}):
             result=self.action(action="encore-discover",question="Find rafting")
             self.assertEqual((result["categories"],result["source"]),(["Rafting"],"rules"))
 
@@ -205,6 +276,8 @@ class Demo(unittest.TestCase):
                 data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 seen.append((self.path,data))
                 mode=self.mode
+                if mode=="rate_limit":
+                    self.send_response(429);self.end_headers();self.wfile.write(b'{"error":"rate_limit"}');return
                 if mode=="timeout":
                     threading.Event().wait(0.25)
                 if mode=="stale":
@@ -219,25 +292,38 @@ class Demo(unittest.TestCase):
         http=ThreadingHTTPServer(("127.0.0.1",0),Runner)
         threading.Thread(target=http.serve_forever,kwargs={"poll_interval":0.01},daemon=True).start()
         self.addCleanup(http.server_close);self.addCleanup(http.shutdown)
-        with patch.dict(os.environ,{"ENCORE_QWEN_ENDPOINT":f"http://127.0.0.1:{http.server_port}/v1","ENCORE_QWEN_MODEL":"fixture-model","ENCORE_QWEN_TIMEOUT":"0.1"}):
-            self.assertEqual(self.ask("price")["answer"],answer)
+        with patch.dict(os.environ,{"ENCORE_GROQ_ENDPOINT":f"http://127.0.0.1:{http.server_port}/v1","ENCORE_GROQ_MODEL":"openai/gpt-oss-120b","ENCORE_GROQ_TIMEOUT":"0.1"}):
+            res=self.action(action="vendor-answer",vendor="splash",product="splash-jump",question="price")
+            self.assertEqual((res["answer"],res["source"],res["fallback"]),(answer,"model",False))
             path,data=seen[-1]
-            self.assertEqual((path,data["model"]),("/v1/chat/completions","fixture-model"))
-            self.assertEqual(data["reasoning_effort"],"none")
-            self.assertEqual(data["max_tokens"],200)
+            self.assertEqual((path,data["model"]),("/v1/chat/completions","openai/gpt-oss-120b"))
+            self.assertEqual(data["reasoning_effort"],"low")
+            self.assertEqual(data["max_completion_tokens"],800)
             self.assertEqual([msg["role"] for msg in data["messages"]],["system","user"])
             packet=json.loads(data["messages"][1]["content"])
             self.assertEqual(list(packet["approved_wordings"]),["price"])
             self.assertNotIn("River Rocks",str(packet))
-            for mode in ("bad","timeout"):
+            for mode in ("bad","timeout","rate_limit"):
                 Runner.mode=mode
-                self.assertEqual(self.ask("price")["answer"],"Splash Bungy Jump (mock) costs ₹3,500 per guest.")
+                fb=self.action(action="vendor-answer",vendor="splash",product="splash-jump",question="price")
+                self.assertEqual((fb["answer"],fb["source"],fb["fallback"]),("Splash Bungy Jump (mock) costs ₹3,500 per guest.","rules",True))
             Runner.mode="stale"
             self.assertIn("0 seats",self.ask("availability")["answer"])
             with socket.socket() as idle:
                 idle.bind(("127.0.0.1",0))
-                with patch.dict(os.environ,{"ENCORE_QWEN_ENDPOINT":f"http://127.0.0.1:{idle.getsockname()[1]}/v1"}):
+                with patch.dict(os.environ,{"ENCORE_GROQ_ENDPOINT":f"http://127.0.0.1:{idle.getsockname()[1]}/v1"}):
                     self.assertIn("₹3,500",self.ask("price")["answer"])
+        # Missing GROQ_API_KEY on HTTPS endpoint falls back to rules without any network call.
+        with patch.dict(os.environ,{"ENCORE_GROQ_ENDPOINT":"https://api.groq.com/openai/v1","GROQ_API_KEY":""}):
+            fb=self.action(action="vendor-answer",vendor="splash",product="splash-jump",question="price")
+            self.assertEqual((fb["source"],fb["fallback"]),("rules",True))
+            self.assertIn("₹3,500",fb["answer"])
+
+    def test_group_and_weight_instead_rechecks(self):
+        self.assertIn("group of 2 fits",self.ask("2 people")["answer"])
+        self.assertIn("group of 9 does not fit",self.ask("9 people instead")["answer"])
+        self.assertIn("within",self.ask("60 kg")["answer"])
+        self.assertIn("outside",self.ask("110 kg instead")["answer"])
 
     def test_booking_requires_confirmation_and_recheck(self):
         with server.connection() as db:

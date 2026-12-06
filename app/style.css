@@ -123,3 +123,6 @@
 .account-panel #retry-settings {text-decoration:underline; padding:10px 0}
 
 .meme-reaction{display:block;width:min(100%,288px);height:auto;margin-top:8px;border-radius:8px}
+
+.clear-memory {align-self: flex-start; margin: 4px 12px; font-size: 12px; text-decoration: underline; color: var(--muted)}
+#chat-context {display: block; padding: 6px 14px; color: var(--muted); font-size: 12px; line-height: 1.4}
