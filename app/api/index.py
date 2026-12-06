@@ -42,7 +42,11 @@ class handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError):
             self._json(400, {"error": "Invalid JSON"})
             return
-        if payload.get("action") == "book":
+        if payload.get("action") == "thread-history":
+            self._json(200, {"messages": []})
+        elif payload.get("action") == "encore-discover":
+            self._json(200, {"categories": [], "source": "hosted-demo"})
+        elif payload.get("action") == "book":
             self._json(200, {"ok": True, "reference": "DEMO-VERCEL"})
         else:
             self._json(200, {"ok": True, "answer": "This hosted demo keeps the question with the selected vendor desk."})
