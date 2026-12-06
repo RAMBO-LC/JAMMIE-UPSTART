@@ -14,15 +14,15 @@
   el('retry-settings').onclick = () => location.reload();
   const {config, auth, sdk} = await window.encoreSession;
   if (!auth) {
-    el('title').textContent = vendor ? 'Vendor sign-in is offline' : 'Customer sign-in is offline';
-    el('description').textContent = 'This storefront has no live sign-in service connected. You can still browse the adventure catalogue.';
+    el('title').textContent = vendor ? 'Vendor demo access' : 'Customer demo access';
+    el('description').textContent = 'Hosted demo access is ready. Continue to open the catalogue or Vendor A workspace.';
     if (!auth && config.signupUrl) {
       el('continue').href = config.signupUrl + (vendor ? '?role=vendor' : '');
       el('continue').textContent = 'Check account availability';
     } else {
-      el('retry-settings').hidden = false;
-      el('continue').href = '/';
-      el('continue').textContent = 'Browse adventures';
+      el('retry-settings').hidden = true;
+      el('continue').href = destination;
+      el('continue').textContent = vendor ? 'Open Vendor A dashboard' : 'Browse adventures';
     }
     el('continue').hidden = false;
     return;
