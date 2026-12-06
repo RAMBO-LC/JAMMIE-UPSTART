@@ -101,7 +101,7 @@ function detail(){
   const d=draft(p),slots=departures(p.id),day=slots.find(s=>s.id===d.slot)?.day;
   const days=[...new Set(slots.map(s=>s.day))];
   const weights=p.weight_range?'<label class="field">Guest weights in kg ('+p.weight_range.join('–')+' per guest)<input name="weights" value="'+escape(d.weights||'')+'" placeholder="One weight per guest, separated by commas" required></label>':'';
-  return '<section class="wrap page"><a class="crumb" href="'+browseUrl('city',p.city)+'">← '+escape(p.city)+' experiences</a><div class="detail-layout"><article>'+photoDetail(p)+'<p class="sub">'+escape(p.city)+' · '+escape(p.category)+'</p><h1>'+escape(p.name)+'</h1><p>'+escape(p.description)+'</p>'+serviceTerms(p)+'<dl class="detail-list"><div><dt>Duration</dt><dd>'+escape(p.duration)+'</dd></div><div><dt>Meeting point</dt><dd>'+escape(p.meeting)+'</dd></div><div><dt>Guest rule</dt><dd>Ages '+p.age+' and up</dd></div><div><dt>Source</dt><dd>'+escape(db.vendors[p.vendor])+' demo activity rules</dd></div></dl><button class="secondary" data-do="chat">Ask about this experience</button></article>'+
+  return '<section class="wrap page"><a class="crumb" href="'+browseUrl('city',p.city)+'">← '+escape(p.city)+' experiences</a><div class="detail-layout"><article>'+photoDetail(p)+'<p class="sub">'+escape(p.city)+' · '+escape(p.category)+'</p><h1>'+escape(p.name)+'</h1><p>'+escape(p.description)+'</p>'+serviceTerms(p)+'<dl class="detail-list"><div><dt>Duration</dt><dd>'+escape(p.duration)+'</dd></div><div><dt>Meeting point</dt><dd>'+escape(p.meeting)+'</dd></div><div><dt>Guest rule</dt><dd>Ages '+p.age+' and up</dd></div><div><dt>Source</dt><dd>'+escape(db.vendors[p.vendor])+' demo activity rules</dd></div></dl><button class="secondary" data-do="chat">Talk to their bot</button></article>'+
   '<aside class="panel booking-form"><h2>Choose your departure</h2><p><b>'+money(p.price)+'</b> / guest</p><form id="booking" class="stack"><label class="field">Date<select name="day">'+days.map(dayValue=>'<option value="'+dayValue+'" '+(day===dayValue?'selected':'')+'>'+prettyDay(dayValue)+'</option>').join('')+'</select></label><label class="field">Departure<select name="slot">'+slotOptions(p,day,d.slot)+'</select></label><div class="form-grid"><label class="field">Guests<input type="number" min="1" max="30" name="guests" value="'+escape(d.guests)+'" required></label><label class="field">Youngest age<input type="number" min="1" max="110" name="age" placeholder="Age in years" value="'+escape(d.age)+'" required></label></div>'+weights+'<div class="row"><b>Group total</b><strong id="total"></strong></div><div id="rule-note" class="hint" role="status"></div><button class="primary" id="confirm">Confirm demo booking</button><small>Fictional departure. No payment is collected.</small></form></aside></div></section>';
 }
 function photoDetail(p){
@@ -161,9 +161,10 @@ function render(){
   const r=route();
   document.body.classList.toggle('guide-page',r==='guide');
   updateCategoryBar(r==='explore');
-  for(const [selector,page] of [['.guide-nav','guide'],['.discovery-nav','explore']]){
-    if(r===page)$(selector).setAttribute('aria-current','page');
-    else $(selector).removeAttribute('aria-current');
+  for(const [selector,page] of [['.discovery-nav','explore']]){
+    const el=$(selector);
+    if(el && r===page)el.setAttribute('aria-current','page');
+    else if(el)el.removeAttribute('aria-current');
   }
   $('#main').innerHTML=({home,explore,experience:detail,trips,operator,guide}[r]||missing)();
   $('#query').value=r==='explore'?params().get('q')||'':'';
@@ -196,6 +197,18 @@ function persistThread(){
   threads[activeVendor]={...threads[activeVendor],messages:history,experience:selectedExperience,channel:$('#reply-route').value};
   store('threads-'+visitor,threads);
 }
+function featuredVendorOffers() {
+  const preferred = ['raft', 'ridge-jump', 'splash-jump', 'rocks-raft', 'wnf-flight'];
+  const picked = [], seen = new Set();
+  for (const id of preferred) {
+    const item = product(id);
+    if (item && !seen.has(item.vendor)) { seen.add(item.vendor); picked.push(item.id); }
+  }
+  for (const item of db.products) {
+    if (!seen.has(item.vendor)) { seen.add(item.vendor); picked.push(item.id); }
+  }
+  return picked;
+}
 function enterThread(id,experienceId){
   activeVendor=id;
   store('last-thread-'+visitor,id);
@@ -209,7 +222,7 @@ function enterThread(id,experienceId){
   $('#saved-questions').open=false;
   updateChatIdentity();
   if(thread?.channel && [...$('#reply-route').options].some(o=>o.value===thread.channel)) $('#reply-route').value=thread.channel;
-  if(!history.length) say(id?db.profiles[id].greeting:'Hey 👋 Which adventure are we taking out of the group chat and into real life?');
+  if(!history.length) say(id?db.profiles[id].greeting:'Hey 👋 Which adventure are we taking out of the group chat and into real life?','desk',null,id?[]:featuredVendorOffers());
   else persistThread();
   drawChat();
 }
@@ -387,8 +400,6 @@ function drawChat(){
     log.append(pendingBubble);
   }
   log.scrollTop=log.scrollHeight;
-  const prompts=waitingQuestion?Object.values(db.vendors):pending?['Send to operator','Keep exploring']:chatProduct()?['Check slots','Book this experience','Show my bills','My enquiries']:['Find rafting','Find a trek','Show my bills','My enquiries'];
-  $('#suggestions').innerHTML=prompts.map(s=>'<button data-do="prompt" data-text="'+s+'">'+s+'</button>').join('');
 }
 async function openChat(pageState){
   const dialog=$('#chat'),seq=generation,inline=route()==='guide';
@@ -487,7 +498,7 @@ async function chatAnswer(raw){
   if(/^(?:hi+|hey+|hello|namaste|namaskar|hola|kya haal(?: hai)?)$/.test(query)){
     const baseGreeting=p?'Welcome back. Your current experience is '+p.name+'.'+(memory().preference?' You told us: '+memory().preference+'.':'')+' Shall we check departures?':'What activity or destination would you like to explore?';
     const [emojis,joke,tags]=pickTopicLine('greeting',text);
-    await finish(()=>say(emojis+' '+baseGreeting+'\n\n'+joke,'desk',null,[],nextTopicMeme(tags),'',true));
+    await finish(()=>say(emojis+' '+baseGreeting+'\n\n'+joke,'desk',null,featuredVendorOffers(),nextTopicMeme(tags),'',true));
     return 'contact';
   }
   if(/^(i prefer |remember that |remember my preference )/.test(query)){
@@ -511,12 +522,13 @@ async function chatAnswer(raw){
     }
   }
   const browse=query.replace(/^(?:(?:find|show|browse|explore|search for) (?:me )?)/,'').replace(/ (?:activities|experiences)$/,'');
-  const match=db.products.find(x=>x.name.toLowerCase()===browse || x.category.toLowerCase()===browse || x.city.toLowerCase()===browse);
-  if(match){await finish(()=>say('Here are the matching experiences. Choose one to see its rules and departures.','desk',{href:browseUrl('q',browse),label:'Explore '+browse}));return 'answered';}
+  const matches=db.products.filter(x=>x.name.toLowerCase()===browse || x.category.toLowerCase()===browse || x.city.toLowerCase()===browse);
+  if(matches.length){await finish(()=>say('Here are the matching experiences. Tap “Talk to their bot” to check rules and seats.','desk',{href:browseUrl('q',browse),label:'Explore '+browse},matches.sort((a,b)=>a.price-b.price).map(x=>x.id)));return 'answered';}
   if(isSeatEnquiry(query) || /^(book|book something)$/.test(query)){
-    await finish(()=>say('Choose an experience first so I can check the right inventory.','desk',{href:'#explore',label:'Choose an experience'}));return 'pending';
+    waitingQuestion=text;
+    await finish(()=>say('Choose an experience and tap “Talk to their bot” so I can check live seats.','desk',{href:'#explore',label:'Choose an experience'},featuredVendorOffers()));return 'pending';
   }
-  waitingQuestion=text;await finish(()=>say('Which business should answer this? Choose its assistant below.'));return 'contact';
+  waitingQuestion=text;await finish(()=>say('Which operator should answer this? Tap “Talk to their bot” on an experience below.','desk',null,featuredVendorOffers()));return 'contact';
 }
 // Editorial lines follow a verified answer. Each tag picks a reaction from the existing GIPHY film library.
 const topicTone = {
@@ -725,7 +737,15 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-do]');if(!b)return;
   try{
     switch(b.dataset.do){
-      case 'vendor-offer':if(!sendingChat){waitingQuestion='';await switchVendor(product(b.dataset.id).vendor,b.dataset.id);$('#message').focus();}break;
+      case 'vendor-offer': {
+        if (sendingChat) break;
+        const pendingQuestion = waitingQuestion;
+        waitingQuestion = '';
+        await switchVendor(product(b.dataset.id).vendor, b.dataset.id);
+        if (pendingQuestion) await sendChat(pendingQuestion);
+        else $('#message').focus();
+        break;
+      }
       case 'clear-memory':{
         if(sendingChat)break;
         const vendor=activeVendor;
@@ -746,7 +766,6 @@ document.addEventListener('click',async e=>{
       }
       case 'chat':await openChat();break;
       case 'close-chat':$('#chat').close();break;
-      case 'prompt':await sendChat(b.dataset.text);break;
       case 'refresh':await loadPage(false);break;
       case 'tab':operatorTab=b.dataset.tab;await loadPage(false);break;
       case 'cancel-slot':
