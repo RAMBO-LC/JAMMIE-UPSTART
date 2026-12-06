@@ -274,6 +274,7 @@ def evaluate(db, data, products, names, owner, approved, enabled):
 
 GROQ_ENDPOINT = "https://api.groq.com/openai/v1"
 DEFAULT_MODEL = "openai/gpt-oss-120b"
+SSL_CONTEXT = ssl.create_default_context()
 
 
 def model_name():
@@ -297,7 +298,7 @@ def model_json(instruction, packet, schema, name):
             if not api_key:
                 return None
             conn = http.client.HTTPSConnection(
-                url.hostname, url.port or 443, timeout=timeout, context=ssl.create_default_context()
+                url.hostname, url.port or 443, timeout=timeout, context=SSL_CONTEXT
             )
         elif url.scheme == "http":
             if not (url.hostname == "localhost" or ipaddress.ip_address(url.hostname).is_loopback):
@@ -308,6 +309,10 @@ def model_json(instruction, packet, schema, name):
         payload = {
             "model": model,
             "temperature": 0,
+            "top_p": 1,
+            "n": 1,
+            "seed": 0,
+            "stream": False,
             "max_completion_tokens": 800,
             "response_format": {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}},
             "messages": [{"role": "system", "content": instruction}, {"role": "user", "content": json.dumps(packet, ensure_ascii=False)}],

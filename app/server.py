@@ -157,15 +157,15 @@ def initialize():
 
     db.close()
 
-def catalogue(db, vendor=None, *, include_hidden=True):
+def catalogue(db, vendor=None, include_hidden=True):
     rules = {r["product"]: dict(r) for r in db.execute("SELECT * FROM activity_rules")}
     products = dict(PRODUCT)
     products.update({r["id"]: json.loads(r["details"]) for r in db.execute("SELECT id,details FROM business_listings")})
     products.update(workspace_services.products(db, include_hidden=True))
     if not include_hidden:
         products = {k:p for k,p in products.items() if p.get("status","published")=="published" and not p.get("deleted")}
-    if vendor is not None:
-        products = {key:p for key,p in products.items() if vendor_desk.owner(key, db) == vendor}
+    if vendor:
+        products = {k:p for k,p in products.items() if vendor_desk.owner(k, db)==vendor}
     return {key: dict(p, **{k:v for k,v in rules.get(key,{}).items() if k != "product"}) for key,p in products.items()}
 
 
@@ -209,12 +209,12 @@ def change(db, data, visitor):
         if held:
             raise ValueError("The operator must clear your pending booking check for this experience.")
         p = catalogue(db)[slot["product"]]
+        if p.get("mock") and data.get("confirmed") is not True:
+            raise ValueError("Confirm the mock booking on the review form.")
         if p.get('status','published')!='published' or p.get('deleted'):
             raise ValueError('This service is not currently available.')
         if p.get('service_details') and not p['service_details'].get('legacy'):
             raise ValueError('Ask this vendor to review variant eligibility and package terms before booking. Online confirmation for these services is not enabled yet.')
-        if data.get("confirmed") is not True:
-            raise ValueError("Confirm the mock booking on the review form.")
         if "weight_range" in p:
             weights=data.get("weights")
             low,high=p["weight_range"]
@@ -589,6 +589,8 @@ class Handler(BaseHTTPRequestHandler):
                 if visitor is None:
                     self.api(403,{"error":"A traveller session is required."});return
             data["_wa_recipient"]=self.whatsapp_recipient()
+            if MODE == "demo" and str(data.get("action", "")).startswith("workspace-") and visitor is None:
+                visitor = "demo-operator"
             data["visitor"]=visitor=clean(visitor,60)
             if data.get("action") == "encore-discover":
                 self.api(200, discover_activity(clean(data.get("question"))))
@@ -639,7 +641,8 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("INSERT OR IGNORE INTO guest_messages VALUES(?,?,?,?,?)",(visitor,vendor,key,product,json.dumps(msg)))
                     result={"ok":True}
                 elif data.get("action") in {"vendor-listing","vendor-turn","vendor-desk","vendor-answer","vendor-save","vendor-profile","vendor-rules","vendor-routing","vendor-channel","vendor-switch","vendor-publish"}:
-                    result=vendor_desk.handle(db,data,catalogue(db,data.get("vendor","")),clean,candidate,model_attempted)
+                    scoped = catalogue(db, data.get("vendor")) if data["action"] == "vendor-answer" else catalogue(db)
+                    result=vendor_desk.handle(db,data,scoped,clean,candidate,model_attempted)
                     if data["action"] == "vendor-desk":
                         result["slots"] = [s for s in inventory(db) if vendor_desk.owner(s["product"], db) == data["vendor"]]
                 else:

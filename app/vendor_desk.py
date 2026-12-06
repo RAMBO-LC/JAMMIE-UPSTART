@@ -38,11 +38,15 @@ def vendors(db):
     return dict(VENDORS, **{r["id"]: r["name"] for r in db.execute("SELECT id,name FROM businesses")})
 
 
-def owner(product, db):
-    service = db.execute("SELECT vendor FROM vendor_services WHERE id=?", (product,)).fetchone()
-    if service: return service["vendor"]
-    row = db.execute("SELECT vendor FROM business_listings WHERE id=?", (product,)).fetchone()
-    return row["vendor"] if row else MOCK_OWNERS.get(product, "ridge" if product in RIDGE else "okghumo")
+def owner(product, db=None):
+    if product in MOCK_OWNERS:
+        return MOCK_OWNERS[product]
+    if db is not None:
+        service = db.execute("SELECT vendor FROM vendor_services WHERE id=?", (product,)).fetchone()
+        if service: return service["vendor"]
+        row = db.execute("SELECT vendor FROM business_listings WHERE id=?", (product,)).fetchone()
+        if row: return row["vendor"]
+    return "ridge" if product in RIDGE else "okghumo"
 
 def owns_ticket(vendor, ticket, db):
     if vendor not in vendors(db):
@@ -157,7 +161,8 @@ def enquiry_context(db, data, products):
 def evidence(db,data,products,clean):
     question=clean(data.get("question"))
     vendor=data.get("vendor")
-    if vendor not in vendors(db): raise ValueError("Select a business.")
+    all_vendors = vendors(db)
+    if vendor not in all_vendors: raise ValueError("Select a business.")
     scope=data.get("product","")
     matches_for_scope=[dict(r) for r in db.execute("SELECT * FROM answers WHERE vendor=? AND active=1 AND product IN ('',?)",(vendor,scope)) if matches(r,question)]
     specific=[r for r in matches_for_scope if r["product"]==scope] or matches_for_scope
@@ -166,7 +171,7 @@ def evidence(db,data,products,clean):
         return vendor_assistant.decision("other","Conflicting catalogue and published answer"),{},{}
     if re.search(REVIEW_PATTERN,question,re.I):
         data=dict(data,operator_review=True)
-    return vendor_assistant.evaluate(db,data,products,vendors(db),lambda product: owner(product, db),specific[0] if len(specific)==1 else None,enabled)
+    return vendor_assistant.evaluate(db,data,products,all_vendors,lambda item: owner(item, db),specific[0] if len(specific)==1 else None,enabled)
 
 
 def handle(db,data,products,clean,candidate=None,model_attempted=False):

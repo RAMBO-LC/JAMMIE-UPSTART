@@ -299,6 +299,7 @@ class Demo(unittest.TestCase):
             self.assertEqual((path,data["model"]),("/v1/chat/completions","openai/gpt-oss-120b"))
             self.assertEqual(data["reasoning_effort"],"low")
             self.assertEqual(data["max_completion_tokens"],800)
+            self.assertEqual((data["temperature"],data["top_p"],data["n"],data["seed"],data["stream"]),(0,1,1,0,False))
             self.assertEqual([msg["role"] for msg in data["messages"]],["system","user"])
             packet=json.loads(data["messages"][1]["content"])
             self.assertEqual(list(packet["approved_wordings"]),["price"])
