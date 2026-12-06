@@ -189,6 +189,6 @@ Verification performed: all 11 workspace backend tests passed on 6 December; Jav
 
 The user reports that chatbot replies are not working yet. Vendor management loads independently, but this verification did not diagnose or certify the chatbot or live provider integration. Chat activity counters show recorded activity, not a chatbot health check. Fresh-account logout/login, physical-phone acceptance, and complete customer-to-operator chat rehearsal remain pending.
 
-Implementation was pushed to `main` in [`ba6fe97`](https://github.com/RAMBO-LC/JAMMIE-UPSTART/commit/ba6fe97). Git authentication uses `kramcode08`, whose existing repository write permission was verified. No permission grant was required. This push does not deploy production hosting.
+Implementation was pushed to `main` in [`ba6fe97`](https://github.com/RAMBO-LC/encore/commit/ba6fe97). Git authentication uses `kramcode08`, whose existing repository write permission was verified. No permission grant was required. This push does not deploy production hosting.
 
 Query management now uses summary counts, experience/search filters, six-row pagination and a side detail panel across Unanswered, Answer library, Follow-ups and History. History uses recorded replies rather than the current library answer. Library publishing switches and existing answer/reply editors remain connected. No generated suggestions or sample metrics are inserted.

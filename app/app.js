@@ -69,7 +69,7 @@ function home(){
   (db.products.some(p=>p.vendor.startsWith('business-')) ? '<section class="wrap section">'+heading('Meet our new businesses','<a class="link" href="#explore">View all →</a>')+'<div class="grid">'+db.products.filter(p=>p.vendor.startsWith('business-')).map(p=>detailLink(p)).join('')+'</div></section>' : '')+
   '<section class="destination-band section"><div class="wrap">'+heading("Explore India’s best destinations")+'<div class="rail">'+Object.entries(cities).map(([c,img])=>'<a class="city" href="'+browseUrl('city',c)+'" aria-label="Explore '+c+'">'+photo(img,c,false)+'</a>').join('')+'</div></div></section>'+
   '<section class="wrap section">'+heading('Featured experiences','<a class="link" href="#explore">View all →</a>')+'<div class="grid">'+db.products.slice(0,4).map(p=>detailLink(p)).join('')+'</div></section>'+
-  '<aside class="wrap feature"><h2>Find a departure that fits your group.</h2><button data-do="chat">Ask Encore Guide ↗</button></aside>'+
+  '<aside class="wrap feature"><h2>Find a departure that fits your group.</h2><button data-do="chat">Ask Rambo Guide ↗</button></aside>'+
   '<section class="wrap section">'+heading('Choose your adventure','<a class="link" href="#explore">View all →</a>')+'<div class="grid">'+db.products.slice(4).map(p=>detailLink(p,true)).join('')+'</div></section>'+
   '<section class="wrap section faq">'+heading('Frequently asked questions')+faq.map(([q,a])=>'<details><summary>'+q+'</summary><p>'+a+'</p></details>').join('')+'</section>';
 }
@@ -155,7 +155,7 @@ function operator(){
 }
 function missing(){return '<section class="wrap page"><h1>Experience not found</h1><a class="link" href="#explore">Browse experiences →</a></section>';}
 function guide(){
-  return '<section class="wrap guide-intro"><h1>Encore Guide</h1><p>Find an experience, check seats with its guide, or pick up a previous conversation.</p><p id="guide-status" role="status">Opening your conversations…</p></section>';
+  return '<section class="wrap guide-intro"><h1>Rambo Guide</h1><p>Find an experience, check seats with its guide, or pick up a previous conversation.</p><p id="guide-status" role="status">Opening your conversations…</p></section>';
 }
 function render(){
   const r=route();
@@ -170,7 +170,7 @@ function render(){
   $('#query').value=r==='explore'?params().get('q')||'':'';
   $('.launcher').hidden=r==='operator'||r==='guide';
   if(r==='experience')checkForm();
-  document.title=(route()==='home'?'Explore adventures':$('#main h1')?.textContent||'Explore adventures')+' · Encore';
+  document.title=(route()==='home'?'Explore adventures':$('#main h1')?.textContent||'Explore adventures')+' · Rambo';
 }
 async function loadPage(remember=true){
   const seq=++generation;
@@ -232,7 +232,7 @@ function chatProduct(){
   return selected?.vendor===activeVendor?selected:null;
 }
 function botLabel() {
-  return db.profiles?.[activeVendor]?.name || db.vendors[activeVendor] || 'Encore';
+  return db.profiles?.[activeVendor]?.name || db.vendors[activeVendor] || 'Rambo';
 }
 function updateChatIdentity() {
   const routes=(db.reply_routes || []).filter(r=>r.vendor===activeVendor);
@@ -241,7 +241,7 @@ function updateChatIdentity() {
   selector.dataset.vendor=activeVendor;
   selector.value=routes.some(r=>r.channel===previous)?previous:'My trips';
   $('#reply-route-label').hidden=!routes.length;
-  $('#chat-context').textContent = [activeVendor ? db.vendors[activeVendor].replace(/ \(mock\)$/i,'') : 'Encore Guide',chatProduct()?.name.replace(/ \(mock\)$/i,''),'Mock data only · Messages and context go to Groq'].filter(Boolean).join(' · ');
+  $('#chat-context').textContent = [activeVendor ? db.vendors[activeVendor].replace(/ \(mock\)$/i,'') : 'Rambo Guide',chatProduct()?.name.replace(/ \(mock\)$/i,''),'Mock data only · Messages and context go to Groq'].filter(Boolean).join(' · ');
 }
 let messageWrites=Promise.resolve();
 const memeCaptions = [
@@ -338,7 +338,7 @@ function drawChat(){
   tabs.replaceChildren();
   for(const id of ['',...Object.keys(threads).filter(Boolean)]){
     const tab=document.createElement('button');
-    tab.type='button';tab.textContent=id?db.profiles[id]?.name:'Encore Guide';
+    tab.type='button';tab.textContent=id?db.profiles[id]?.name:'Rambo Guide';
     if (!id && activeVendor) tab.textContent='Back to options';
     tab.setAttribute('aria-pressed',String(id===activeVendor));
     tab.onclick=()=>{
@@ -749,7 +749,7 @@ document.addEventListener('click',async e=>{
       case 'clear-memory':{
         if(sendingChat)break;
         const vendor=activeVendor;
-        if(!window.confirm('Clear the messages and saved trip details in this chat with '+(db.vendors[vendor] || 'Encore')+'? Your bookings and operator enquiries will stay in My trips.'))break;
+        if(!window.confirm('Clear the messages and saved trip details in this chat with '+(db.vendors[vendor] || 'Rambo')+'? Your bookings and operator enquiries will stay in My trips.'))break;
         sendingChat=true;
         try{
           await messageWrites;

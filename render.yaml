@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: jammie-encore-api
+    name: rambo-api
     runtime: python
     rootDir: app
     plan: starter

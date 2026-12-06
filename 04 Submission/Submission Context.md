@@ -26,9 +26,9 @@ This index keeps the pending submission work connected to the project context. T
 ## Submission planning
 
 - [[Submission Checklist]]
-- [[../JAMMIE/Welcome]]
-- [[../JAMMIE/What we have to build]]
-- [[../JAMMIE/flow]]
+- [[../Project Brief/Welcome]]
+- [[../Project Brief/What we have to build]]
+- [[../Project Brief/flow]]
 
 ## Source files
 
