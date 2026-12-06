@@ -44,7 +44,7 @@ async function api(action, fields = {}) {
 }
 function showModule() {
   const seats = isSeats();
-  if (['#ai/conversations','#ai/report'].includes(location.hash)) window.history.replaceState(null,'','#ai/callbacks');
+  if (location.hash === '#ai/conversations') window.history.replaceState(null,'','#ai/callbacks');
   if (['#ai/workshop','#ai/handoff'].includes(location.hash)) {
     window.history.replaceState(null,'',location.hash.replace('#ai/','#ai/queries/'));
   }
@@ -139,7 +139,7 @@ function renderQueries() {
   $('#queue-title').textContent = callbacks ? 'Callback alerts' : 'Query management';
   $('#callback-filter').hidden = !callbacks;
   if (!callbacks && (aiView !== 'queries' || !['answers','new'].includes(tab))) return;
-  const gaps = state.asked.filter(q=>!q.answer_id);
+  const gaps = unansweredQuestions();
   const answers = state.answers.filter(a=>a.kind!=='rule');
   const scope = $('#query-scope'), selected = scope.value;
   const products = new Set([...answers,...state.asked,...state.tickets].map(q=>q.product).filter(Boolean));
@@ -173,7 +173,7 @@ function showAIView() {
   for (const panel of ['workshop','handoff']) {
     $('#'+panel+'-view').hidden = aiView !== 'queries' || tab !== panel;
   }
-  for (const view of ['overview','rules','controls','channels']) {
+  for (const view of ['overview','report','rules','controls','channels']) {
     $('#'+view+'-view').hidden = aiView !== view;
   }
   for (const link of document.querySelectorAll('[data-view]')) {
@@ -284,8 +284,68 @@ function renderWorkshop() {
   }
   if(!ideas.children.length) empty(ideas,state.settings.suggestions?'All suggested questions are in your library.':'Suggestions are paused in Workspace controls.');
 }
+
+function deskReport(data) {
+  if (Array.isArray(data.report)) return data.report;
+  // Earlier desks returned library exchanges and built-in chat questions separately.
+  const exchanges = data.exchanges.map(q => ({
+    ...q, ref:'library-'+q.id, reply:q.answer ?? q.handoff_reply, solved:q.answer != null
+  }));
+  const turns = (data.chat_questions || []).map(q => ({
+    ...q, ref:q.id, solved:q.outcome === 'answered'
+  }));
+  return [...exchanges,...turns].sort((a,b) => (b.created || '').localeCompare(a.created || ''));
+}
+
+function enquiryRows() {
+  const byRef = new Map(state.tickets.filter(t => t.query_ref).map(t => [t.query_ref, t]));
+  return state.report.map(q => {
+    const ticket = byRef.get(q.ref);
+    const attended = ticket ? !needsAttention(ticket) : Boolean(q.solved);
+    return {q, ticket, attended};
+  });
+}
+
+function renderEnquiryList(container, rows) {
+  container.replaceChildren();
+  for (const {q,ticket,attended} of rows) {
+    const status = attended ? (ticket ? 'Answered by operator' : 'Answered by chatbot')
+      : ticket ? 'Awaiting operator' : 'Unanswered';
+    const details = [productName(q.product), q.created && q.created+' UTC', ticket?.assignee].filter(Boolean);
+    const row = queryRow(q, tag(status,attended?'good':'warn'), details.join(' · '),
+      ticket?.reply || q.reply || '', ticket && !attended ? actionButton('Review callback',()=>editReply(ticket)) : null);
+    container.append(row);
+  }
+  if (!rows.length) empty(container,'No enquiries match this view.');
+}
+
+function unansweredQuestions() {
+  const open = new Set(), recorded = new Set();
+  const key = item => JSON.stringify([item.product,item.question]);
+  for (const {q,attended} of enquiryRows()) {
+    recorded.add(key(q));
+    if (!attended) open.add(key(q));
+  }
+  return state.asked.filter(q => !q.answer_id &&
+    (open.has(key(q)) || (!recorded.has(key(q)) && q.hits > (q.answered_hits || 0))));
+}
+
+function renderHistory() {
+  if (!state) return;
+  const search = $('#history-search').value.trim().toLowerCase();
+  const filter = $('#history-filter').value;
+  const rows = enquiryRows().filter(({q,ticket,attended}) =>
+    (filter==='all' || attended===(filter==='attended')) &&
+    [q.question,q.reply,ticket?.reply].some(value => value?.toLowerCase().includes(search)));
+  renderEnquiryList($('#history-list'),rows);
+}
+$('#history-filter').onchange = renderHistory;
+$('#history-search').oninput = renderHistory;
+
 function renderAI() {
-  const gaps = state.asked.filter(q=>!q.answer_id);
+  renderHistory();
+  renderEnquiryList($('#recent-enquiries'), enquiryRows().slice(0,5));
+  const gaps = unansweredQuestions();
   renderQueryInsights(gaps.filter(q=>!q.individual));
   renderWorkshop();
   renderSwitches();
@@ -318,6 +378,7 @@ function renderAI() {
   }
   for (const key of ['age','max_age','health_policy','equipment']) field($('#rules-settings'),key).value = activity?.[key] ?? '';
   field($('#rules-settings'),'meeting').value = activity?.meeting ?? '';
+  field($('#routing-settings'),'priority_topics').value = state.settings.priority_topics || '';
   field($('#routing-settings'),'owner').value = state.settings.handoff_owner;
   for (const [id,count] of [['query-count',gaps.length],['callback-count',state.tickets.filter(needsAttention).length]]) {
     $('#'+id).textContent = count;
@@ -365,8 +426,8 @@ function renderSeats() {
   $('#no-slots').hidden = Boolean(rows.length);
 }
 function watchingQueue() {
-  return !document.hidden && !isSeats() && ['overview','callbacks','queries'].includes(aiView) &&
-    !document.querySelector('dialog[open]');
+  return !document.hidden && !isSeats() && ['overview','report','callbacks','queries'].includes(aiView) &&
+    !document.querySelector('dialog[open]') && !document.activeElement?.closest('#routing-settings');
 }
 let lastDeskSnapshot = '', refreshingQueue = false;
 async function load(message = '', reset = false, background = false) {
@@ -382,11 +443,11 @@ async function load(message = '', reset = false, background = false) {
     if (!data.profile || !Array.isArray(data.slots)) throw Error('Restart the local demo server to load the updated workspace.');
     const snapshot = JSON.stringify(data);
     if (background && (!watchingQueue() || snapshot === lastDeskSnapshot)) return;
-    lastDeskSnapshot = snapshot;
-    state = {...data, slots:data.slots.filter(s=>s.product===experience)};
+    state = {...data, report:deskReport(data), slots:data.slots.filter(s=>s.product===experience)};
     options($('#date'),[...new Set(state.slots.map(s=>s.day))].map(day=>[day,displayDate(day)]),date);
     options(field($('#editor'),'product'),[['','General enquiries'],...state.products.map(p=>[p.id,p.name])],'');
     renderAI(); renderSeats(); showModule();
+    lastDeskSnapshot = snapshot;
     $('#new').disabled = false; statusBox.textContent = message;
   } catch (err) { if (seq === generation && !background) statusBox.textContent = err.message; }
 }
@@ -471,7 +532,7 @@ function settingsForm(id, action, payload, message) {
 settingsForm('#listing-settings','vendor-listing',form=>({...Object.fromEntries(new FormData(form)),product:experience,price:field(form,'price').valueAsNumber}),'Experience listing updated.');
 settingsForm('#card-settings','vendor-profile',form=>Object.fromEntries(new FormData(form)),'Marketplace card saved.');
 settingsForm('#rules-settings','vendor-rules',f=>({product:experience,age:field(f,'age').valueAsNumber,max_age:field(f,'max_age').valueAsNumber || null,health_policy:field(f,'health_policy').value,equipment:field(f,'equipment').value,meeting:field(f,'meeting').value}),'Experience rules published.');
-settingsForm('#routing-settings','vendor-routing',f=>({owner:field(f,'owner').value}),'New follow-up owner saved.');
+settingsForm('#routing-settings','vendor-routing',f=>({owner:field(f,'owner').value,priority_topics:field(f,'priority_topics').value}),'New follow-up owner saved.');
 function changeQueryFilter() { queryPageIndex=0; $('#query-detail').hidden=true; renderQueries(); }
 $('#query-search').oninput = changeQueryFilter;
 $('#query-scope').onchange = changeQueryFilter;

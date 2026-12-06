@@ -1,0 +1,10 @@
+*
+!vercel.json
+!build_frontend.py
+!category_navigation.py
+!catalog.json
+!*.html
+!*.css
+!*.js
+!assets/
+!assets/**

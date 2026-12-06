@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: jammie-encore-api
+    runtime: python
+    rootDir: app
+    plan: starter
+    numInstances: 1
+    buildCommand: pip install -r requirements-firebase.txt
+    startCommand: python server.py
+    healthCheckPath: /api/auth-config
+    disk:
+      name: encore-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: AIDEX_MODE
+        value: firebase
+      - key: AIDEX_DB
+        value: /var/data/encore.sqlite3
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/firebase-admin.json
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: FIREBASE_WEB_API_KEY
+        sync: false
+      - key: FIREBASE_APP_ID
+        sync: false

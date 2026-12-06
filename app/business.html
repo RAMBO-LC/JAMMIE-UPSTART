@@ -33,6 +33,7 @@
         <div id="aidex-nav" class="aidex-nav" aria-label="AIDEX pages">
           <p>Overview</p>
           <a data-view="overview" href="#ai/overview"><svg><use href="#calendar"/></svg><span class="nav-label">Dashboard</span></a>
+          <a data-view="report" href="#ai/report"><svg><use href="#book"/></svg><span class="nav-label">Query history</span></a>
           <p>Inbox</p>
           <a data-view="callbacks" href="#ai/callbacks"><svg><use href="#clock"/></svg><span class="nav-label">Callbacks</span><span id="callback-count" class="pill warn" hidden></span></a>
           <p>Bot</p>
@@ -74,10 +75,17 @@
           <h2>Operator chatbot activity</h2>
           <p>All recorded activity for your business. Customers are counted once per browser profile.</p>
           <div class="metrics" id="usage-metrics"></div>
+          <section class="card"><div class="card-head"><h2>Recent chatbot enquiries</h2><a href="#ai/report">View query history</a></div><div id="recent-enquiries" class="list"></div></section>
           <h2>Operator workload</h2>
           <div class="metrics" id="ai-metrics"></div>
           <div class="panel-grid"><section class="card"><div class="card-head"><h2>Callbacks</h2><p>Open alerts include unanswered enquiries, saved drafts and booking checks. <a href="#ai/callbacks">View all callbacks</a></p></div><div id="dashboard-callbacks"></div></section>
           <div class="card"><div class="card-head"><h2>Most asked unanswered questions</h2></div><div id="top-queries"></div></div></div>
+        </section>
+        <section class="card" id="report-view" hidden>
+          <div class="card-head"><h2>Chatbot query history</h2></div>
+          <div class="filters"><label>Search questions or replies<input type="search" id="history-search"></label>
+            <label>Outcome<select id="history-filter"><option value="all">All queries</option><option value="attended">Attended</option><option value="open">Unattended</option></select></label></div>
+          <div id="history-list" class="list"></div>
         </section>
         <section class="card" id="queries-view" hidden>
           <div class="card-head"><h2 id="queue-title">Query management</h2></div>
@@ -101,7 +109,7 @@
             <div id="workshop-directory" class="list"></div>
             <details><summary>Suggested questions</summary><div id="workshop-ideas"></div></details></section>
           <section id="handoff-view" hidden><div class="card-head"><h2>Handoff routing</h2><p>New follow-ups and cancellation enquiries go to the owner you enter here.</p></div>
-            <form id="routing-settings" class="desk-form"><label>Follow-up owner<input name="owner" maxlength="60" required></label><button class="primary">Save routing</button></form>
+            <form id="routing-settings" class="desk-form"><label>Follow-up owner<input name="owner" maxlength="60" required></label><label>Priority callback topics<input name="priority_topics" maxlength="300" placeholder="School groups, private charter"></label><small>Separate topics with commas. Safety issues, disputes and requests for a person already go to the follow-up owner.</small><button class="primary">Save routing</button></form>
             <div class="card-footer"><a href="#ai/callbacks">View callback alerts</a></div></section>
         </section>
       </section>

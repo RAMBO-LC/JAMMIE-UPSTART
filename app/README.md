@@ -2,6 +2,15 @@
 
 From this directory, run `python3 server.py` and open [the customer storefront](http://127.0.0.1:8787/). The footer links to the [operator dashboard](http://127.0.0.1:8787/business.html). To use another port, pass it after the script name. Both views use the same local SQLite database. Opening index.html directly does not start the booking service.
 
+## Render backend and Vercel frontend
+
+The Render web service runs the booking and enquiry API. Vercel publishes the storefront, accounts and operator dashboard. Its same-origin `/api/*` rewrite forwards authenticated requests and uploads to Render. Both customer chat and the operator desk use the same database.
+
+1. In Render, deploy the repository's `render.yaml` as a Blueprint, or create a Python web service with root directory `app`, build command `pip install -r requirements-firebase.txt`, start command `python server.py` and health check `/api/auth-config`. Use one instance. Attach a 1 GB disk at `/var/data`. The Blueprint selects Starter because Render requires paid compute for persistent disks. [Render disk requirements](https://render.com/docs/disks)
+2. Set `AIDEX_MODE=firebase` and `AIDEX_DB=/var/data/encore.sqlite3`. Set `FIREBASE_PROJECT_ID`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_WEB_API_KEY` and `FIREBASE_APP_ID` from the hosted Firebase web app. Add the matching Admin credential as a Render Secret File named `firebase-admin.json` and set `GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/firebase-admin.json`. Enable Email/Password and Phone in Firebase Authentication and authorize the Vercel frontend domain. The hosted database initializes with the catalogue fixtures. Local emulator accounts and callback history stay local.
+3. In the existing Vercel project, deploy from the `app` directory (set Root Directory to `app` for Git imports). Set `RENDER_API_ORIGIN` to the exact HTTPS origin displayed by Render for the backend. Choose the relevant Preview and Production environments. Deploy with `vercel` for a preview or `vercel --prod` for production. The build packages only the customer and operator site into static output. API rewrites use the origin configured at build time. Redeploy after changing it.
+4. Open `/api/auth-config` on each host and confirm both return the same Firebase project. Then sign in to the storefront, ask a fictional question that needs a person and check the matching operator's callback queue. Groq is optional and its key belongs only on Render. Rules and callbacks operate without a model key.
+
 ## Demo walkthrough
 
 1. Choose Rishikesh, then Ganga Whitewater Rafting. Pick a date and enter the group size and youngest age. Change from two guests to nine to see the availability check. Change the age to 14 to see the fictional minimum-age rule.

@@ -1,9 +1,9 @@
 """Mock adventure booking demo with Groq-backed guide and vendor assistants. Run python3 server.py."""
 from datetime import date, timedelta
-from html import escape
+from category_navigation import category_navigation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs, urlencode
+from urllib.parse import urlparse, parse_qs
 import hashlib
 import hmac
 import os
@@ -44,6 +44,9 @@ def load_env_file(path):
 
 load_env_file(ROOT / ".env")
 MODE = os.environ.get("AIDEX_MODE","demo")
+ON_RENDER = os.environ.get("RENDER") == "true"
+if ON_RENDER and (MODE != "firebase" or os.environ.get("FIREBASE_AUTH_EMULATOR_HOST")):
+    raise RuntimeError("Hosted access requires Firebase authentication with a live project.")
 if MODE not in ("demo","gateway","firebase"):
     raise RuntimeError("Choose demo, gateway or firebase mode.")
 GATEWAY_KEY = os.environ.get("AIDEX_GATEWAY_KEY","")
@@ -76,24 +79,7 @@ CATALOG = json.loads((ROOT / "catalog.json").read_text())
 PRODUCT = {p["id"]: p for p in CATALOG}
 
 
-def category_navigation():
-    images = {
-        "Bungee": PRODUCT["bungy"]["image"],
-        "Rafting": PRODUCT["raft"]["image"],
-        "Paragliding": PRODUCT["glide"]["image"],
-        "Hot Air Balloon": "nav-balloon-photo",
-        "Zipline": "nav-zipline-photo",
-    }
-    for item in CATALOG:
-        images.setdefault(item["category"], item["image"])
-    links = []
-    for category, image in images.items():
-        query = urlencode({"category": category})
-        links.append(f'<a href="/#explore?{query}"><img src="/assets/{escape(image)}.webp" width="34" height="34" alt="">{escape(category)}</a>')
-    return ('<nav id="shortcuts" aria-label="Adventure experiences">' + "".join(links) + '</nav>').encode()
-
-
-CATEGORY_NAV = category_navigation()
+CATEGORY_NAV = category_navigation(CATALOG)
 
 
 def discover_activity(question):
@@ -543,6 +529,9 @@ class Handler(BaseHTTPRequestHandler):
                 rows=db.execute("SELECT rowid AS id,channel,reply FROM reply_outbox WHERE visitor=? ORDER BY rowid DESC LIMIT 10",(visitor,))
                 self.api(200,[dict(r) for r in rows])
             return
+        if ON_RENDER:
+            self.send_error(404)
+            return
         path = url.path.lstrip("/") or "index.html"
         meme = re.fullmatch(r"assets/meme-([0-9])[.]gif", path)
         if meme and int(meme[1]) < len(vendor_memes.CAPTIONS):
@@ -657,6 +646,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     initialize()
-    port=int(sys.argv[1]) if len(sys.argv)>1 else 8787
-    print(f"Adventure storefront running at http://127.0.0.1:{port}",flush=True)
-    ThreadingHTTPServer(("127.0.0.1",port), Handler).serve_forever()
+    port = int(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PORT", "8787"))
+    host = "0.0.0.0" if ON_RENDER else "127.0.0.1"
+    print(f"Listening on http://{host}:{port}", flush=True)
+    ThreadingHTTPServer((host, port), Handler).serve_forever()
