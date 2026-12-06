@@ -48,7 +48,7 @@ On 6 December, all 11 workspace backend tests passed. Live browser checks confir
 
 The customer adventure shortcuts (`nav#shortcuts`) are absent from business and account pages. On the storefront they appear only after sign-in. The vendor sidebar remains available, with a collapsed menu on phones. Cards and actions have distinct surfaces, and editors protect unsaved changes and lock controls during saving.
 
-Implementation commit [`ba6fe97`](https://github.com/RAMBO-LC/JAMMIE-UPSTART/commit/ba6fe97) was pushed to `main` using `kramcode08`. GitHub confirmed existing write access; no collaborator permissions were changed. Local vendor databases and backups were excluded.
+Implementation commit [`ba6fe97`](https://github.com/RAMBO-LC/encore/commit/ba6fe97) was pushed to `main` using `kramcode08`. GitHub confirmed existing write access; no collaborator permissions were changed. Local vendor databases and backups were excluded.
 
 ### Booking, win-back and maintenance · 6 December
 
