@@ -28,6 +28,8 @@ def run():
         if not job:
             time.sleep(2)
             continue
+        # Older databases have no enquiry column; those jobs are plain service-window replies.
+        job = dict(job, enquiry=job["enquiry"] if "enquiry" in job.keys() else None)
         if job["service_until"] is not None and not job["enquiry"]:
             if job["service_until"] <= time.time():
                 with db:

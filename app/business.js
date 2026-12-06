@@ -537,7 +537,10 @@ async function maintenanceCall(action, fields = {}, message = '') {
 const loadMaintenance = () => experience && maintenanceCall('maintenance-state');
 const clockLabel = slot => { const [,day,time] = slot.split('/'); return displayDate(day)+' · '+time; };
 function renderMaintenance() {
-  const m = maintenance, fleet = m.fleet, unit = fleet?.unit_label || 'unit';
+  const m = maintenance;
+  $('#maintenance').hidden = !m || !Array.isArray(m.days);
+  if ($('#maintenance').hidden) return;
+  const fleet = m.fleet, unit = fleet?.unit_label || 'unit';
   const form = $('#fleet-form');
   if (fleet && !form.contains(document.activeElement)) { field(form,'units').value = fleet.units; field(form,'unit_label').value = fleet.unit_label; }
   $('#fleet-note').textContent = fleet ? `${fleet.units} ${unit}s in service. Capacity on each affected departure drops in proportion to the ${unit}s that are down.`
@@ -550,7 +553,8 @@ function renderMaintenance() {
   const list = $('#outage-list'); list.replaceChildren();
   for (const o of m.outages) {
     const row = node('div',undefined,'mt-row');
-    row.append(node('span',`${o.units_down} ${unit}${o.units_down>1?'s':''} down · ${o.starts} to ${o.ends}${o.reason?' · '+o.reason:''}`),
+    const when = stamp => displayDate(stamp.slice(0,10))+' '+stamp.slice(11);
+    row.append(node('span',`${o.units_down} ${unit}${o.units_down>1?'s':''} down · ${when(o.starts)} to ${when(o.ends)}${o.reason?' · '+o.reason:''}`),
       actionButton('Rebuild plan',()=>maintenanceCall('maintenance-replan',{outage:o.id},'Plan rebuilt from current bookings.')),
       actionButton('Back in service',()=>maintenanceCall('maintenance-end',{outage:o.id},'Seats restored. Groups already moved keep their new times.')));
     list.append(row);
@@ -571,7 +575,9 @@ function renderMaintenance() {
     last.append(head);
     for (const r of m.last_plan.refunds) {
       const row = node('div',undefined,'mt-row');
-      row.append(node('span',`Refund for ${r.booking}: ₹${r.amount} via ${r.gateway}`),tag(r.status,r.status==='processed'?'good':'warn'));
+      const via = {razorpay:'Razorpay',mock:'demo payment',manual:'by hand, see Callbacks'}[r.gateway] || r.gateway;
+      row.append(node('span',`Refund for ${r.booking}: ₹${Number(r.amount).toLocaleString('en-IN')} · ${via}`),
+        tag(r.status==='manual'?'callback opened':r.status,r.status==='processed'?'good':'warn'));
       if (r.note) row.append(node('small',r.note));
       last.append(row);
     }

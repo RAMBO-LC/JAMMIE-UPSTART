@@ -410,7 +410,10 @@ def turn(db, visitor, vendor, product_id, text, channel, recipient="", service_u
             return None
         state = {"visitor": visitor, "vendor": vendor, "product": product_id, "step": "party",
                  "weights": "[]", "choices": "[]"}
-    elif product_id and product_id != state["product"] and wants_booking(query):
+    elif (product_id and wants_booking(query) and
+          (product_id != state["product"] or (state["step"] == "payment" and
+                                              (get_hold(db, state["hold"], visitor) or {}).get("status") not in ACTIVE))):
+        # A new "book" starts afresh once the previous payment has settled or lapsed.
         state = {"visitor": visitor, "vendor": vendor, "product": product_id, "step": "party",
                  "weights": "[]", "choices": "[]"}
     products = _hooks["catalogue"](db)
