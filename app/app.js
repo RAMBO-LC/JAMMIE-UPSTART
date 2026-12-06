@@ -508,7 +508,7 @@ async function chatAnswer(raw){
   }
   if(!activeVendor){
     const result=await action({action:'encore-discover',question:text});
-    const locations=[...new Set(db.products.map(item=>item.city))].filter(city=>query.includes(city.toLowerCase()));
+    const locations=[...new Set(db.products.map(item=>item.city))].filter(city=>city && query.includes(city.toLowerCase()));
     const listings=db.products.filter(item=>result.categories.includes(item.category) && (!locations.length || locations.includes(item.city)));
     if(result.categories.length){
       waitingQuestion='';
