@@ -10,7 +10,7 @@
   if (vendor) el('continue').textContent = 'Open my dashboard';
   const destination = next.origin === location.origin && ['/', '/index.html', '/business.html'].includes(next.pathname) ? next.href : '/';
   el('continue').href = destination;
-  let creating = params.get('mode') !== 'signin', confirmation, verifier, busy = false;
+  let creating = params.get('mode') !== 'signin', busy = false;
   el('retry-settings').onclick = () => location.reload();
   const {config, auth, sdk} = await window.encoreSession;
   if (!auth) {
@@ -54,10 +54,10 @@
       formUid = user?.uid;
     }
     if (lookupUid && lookupUid !== user?.uid) { workspace = undefined; lookupUid = undefined; lookupError = false; canRegister = false; }
-    for (const id of ['credentials','email-step','phone-step','code-step','vendor-step','business-step','workspace-retry','continue']) el(id).hidden = true;
+    for (const id of ['credentials','vendor-step','business-step','workspace-retry','continue']) el(id).hidden = true;
     el('signout').hidden = !user;
     el('auth-mode').hidden = !!user;
-    const step = !user ? 'credentials' : config.emulator ? 'continue' : !user.emailVerified ? 'email-step' : !user.phoneNumber ? (confirmation ? 'code-step' : 'phone-step') : 'continue';
+    const step = !user ? 'credentials' : 'continue';
     if (vendor && step === 'continue' && !workspace) {
       if (lookupUid !== user.uid) checkWorkspace(user);
       if (workspace === null) {
@@ -79,23 +79,16 @@
       el('business-step').querySelector('p').textContent = 'You currently have access to a shared demo business. Publishing your own business replaces that dashboard assignment for your account. The shared business and its data stay intact.';
     }
     el('progress').textContent = ({
-      credentials: creating ? 'Step 1 of 3 · Account details' : 'Sign in',
-      'email-step': 'Step 2 of 3 · Email verification',
-      'phone-step': 'Step 3 of 3 · Mobile verification',
-      'code-step': 'Step 3 of 3 · Mobile verification',
-      continue: 'Verification complete'
+      credentials: creating ? 'Account details' : 'Sign in',
+      continue: 'Account ready'
     })[step];
     el('title').textContent = {
       credentials:creating ? (vendor ? 'Create your vendor account' : 'Create your customer account') : 'Welcome back',
-      'email-step':'Check your email', 'phone-step':'Verify your mobile number',
-      'code-step':'Enter your code', continue:'Your account is ready'
+      continue:'Your account is ready'
     }[step];
     el('description').textContent = {
       credentials:vendor ? 'Sign in or register to manage your assistant, enquiries and seats.' : creating ? 'Save your trips, vendor conversations and operator replies in one place.' : 'Sign in to pick up your conversations.',
-      'email-step':'Open the verification link for ' + (user?.email || '') + ', then return here.',
-      'phone-step':'Link your mobile number to this account. You can choose WhatsApp updates for individual enquiries.',
-      'code-step':'Enter the six-digit code sent to ' + el('phone-step').elements.phone.value.trim() + '.',
-      continue:'Signed in as ' + (user?.email || '') + '. Your email and mobile number are verified.'
+      continue:'Signed in as ' + (user?.email || '') + '.'
     }[step];
     if (config.emulator) {
       el('progress').textContent = 'Local evaluator demo';
@@ -141,47 +134,18 @@
   handle('credentials','submit',async () => {
     const email = credentialForm.elements.email.value.trim();
     if (creating) {
-      const {user} = await sdk.createUserWithEmailAndPassword(auth,email,password.value);
-      if (!config.emulator) await sdk.sendEmailVerification(user);
+      await sdk.createUserWithEmailAndPassword(auth,email,password.value);
     } else {
       await sdk.signInWithEmailAndPassword(auth,email,password.value);
     }
     password.value = '';
+    if (!vendor) location.assign(destination);
   });
   handle('reset-password','click',async () => {
     if (!credentialForm.elements.email.reportValidity()) return;
     await sdk.sendPasswordResetEmail(auth,credentialForm.elements.email.value.trim());
     status.textContent = 'If an account matches, check its email for a reset link.';
   });
-  handle('resend','click',async () => {
-    await sdk.sendEmailVerification(auth.currentUser);
-    status.textContent = 'Verification email requested.';
-  });
-  handle('email-done','click',async () => {
-    await sdk.reload(auth.currentUser);
-    if (!auth.currentUser.emailVerified) status.textContent = 'Verification is still pending. Open the email link first.';
-  });
-  handle('phone-step','submit',async () => {
-    const phone = el('phone-step').elements.phone;
-    phone.value = phone.value.replace(/[\s()-]/g,'');
-    if(!/^\+[1-9]\d{7,14}$/.test(phone.value)) {
-      status.textContent = 'Include the country code, for example +91 followed by your mobile number.';
-      phone.focus();
-      return;
-    }
-    verifier?.clear();
-    verifier = new sdk.RecaptchaVerifier(auth,'captcha',{size:'invisible'});
-    try { confirmation = await sdk.linkWithPhoneNumber(auth.currentUser,el('phone-step').elements.phone.value.trim(),verifier); }
-    finally { verifier.clear(); verifier = null; }
-  });
-  handle('code-step','submit',async () => {
-    await confirmation.confirm(el('code-step').elements.code.value.trim());
-    await sdk.reload(auth.currentUser);
-    await auth.currentUser.getIdToken(true);
-    el('code-step').reset();
-    confirmation = null;
-  });
-  handle('change-phone','click',() => { confirmation = null; el('code-step').reset(); });
   async function activate() {
     const response = await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({action:'activate-workspace',invite:el('vendor-step').elements.invite.value.trim()})});
@@ -216,8 +180,8 @@
     workspace = undefined; lookupUid = undefined;
     await sdk.signOut(auth);
     for (const key of Object.keys(localStorage)) if (key.startsWith('adventure-')) localStorage.removeItem(key);
-    credentialForm.reset(); el('phone-step').reset(); el('code-step').reset();
-    confirmation = null; creating = false; maskPassword(false);
+    credentialForm.reset();
+    creating = false; maskPassword(false);
   });
   sdk.onAuthStateChanged(auth,render);
   render();

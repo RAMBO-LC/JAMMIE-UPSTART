@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import secrets
 import json
+import os
 import uuid
 from datetime import date
 import re
@@ -38,6 +39,8 @@ def activate(db, claims, code):
     existing = workspace(db, claims)
     if existing:
         return existing
+    if not claims.get("email_verified") and not os.environ.get("FIREBASE_AUTH_EMULATOR_HOST"):
+        raise ValueError("Verify your email before accepting an invitation to an existing business.")
     digest = hashlib.sha256(code.encode()).hexdigest()
     row = db.execute("""SELECT vendor FROM operator_invites
         WHERE digest=? AND email=? AND expires>?""",

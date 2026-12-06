@@ -373,8 +373,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.api(503, {"error": "Account verification is temporarily unavailable."})
                 return False
-            if not self.claims.get("email") or (not AUTH_CONFIG["emulator"] and (not self.claims.get("email_verified") or not re.fullmatch(r"\+[1-9][0-9]{7,14}", self.claims.get("phone_number") or ""))):
-                self.api(403, {"error": "Verify your email address and phone number to continue."})
+            if not self.claims.get("email"):
+                self.api(403, {"error": "An email account is required to continue."})
                 return False
             return True
         supplied = self.headers.get("X-Aidex-Gateway-Key","")
@@ -392,7 +392,8 @@ class Handler(BaseHTTPRequestHandler):
         if os.environ.get("AIDEX_WHATSAPP_ENABLED") != "1":
             return ""
         if MODE == "firebase":
-            return "" if AUTH_CONFIG["emulator"] else self.claims["phone_number"][1:]
+            number = self.claims.get("phone_number") or ""
+            return number[1:] if not AUTH_CONFIG["emulator"] and re.fullmatch(r"\+[1-9][0-9]{7,14}", number) else ""
         number=self.headers.get("X-Aidex-Verified-WhatsApp","")
         return number if MODE=="gateway" and re.fullmatch(r"[1-9][0-9]{7,14}",number) else ""
 

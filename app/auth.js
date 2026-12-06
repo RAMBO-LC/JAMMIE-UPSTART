@@ -39,9 +39,9 @@ window.aidexFetch = async (path, options = {}) => {
   function goToAccount() {
     location.replace('/account.html?' + new URLSearchParams({mode:'signin',next:location.pathname + location.search + location.hash}));
   }
-  if (!user || (!config.emulator && (!user.emailVerified || !user.phoneNumber))) {
+  if (!user) {
     goToAccount();
-    throw Error('Verify your account to continue.');
+    throw Error('Sign in to continue.');
   }
   const headers = new Headers(options.headers);
   headers.set('Authorization', 'Bearer ' + await user.getIdToken());
