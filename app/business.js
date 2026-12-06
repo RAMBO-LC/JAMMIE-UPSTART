@@ -12,7 +12,7 @@ const field = (form, name) => form.elements.namedItem(name);
 const displayDate = day => new Date(day+'T12:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 let state, generation = 0, tab = 'new', answerId = '', ticket, departure;
 let aiView = 'queries';
-const needsAttention = t => t.status === 'Open' || Boolean(t.hold);
+const needsAttention = t => t.status === 'Open' || Boolean(t.hold || t.draft_reply);
 const isSeats = () => location.hash === '#seats';
 const productName = id => state.products.find(p => p.id === id)?.name || 'General enquiries';
 function node(tag, text, className) {
@@ -44,22 +44,29 @@ async function api(action, fields = {}) {
 }
 function showModule() {
   const seats = isSeats();
-  if (location.hash === '#ai/conversations') window.history.replaceState(null,'','#ai/report');
-  const requested = location.hash.split('/')[1] || 'overview';
+  if (['#ai/conversations','#ai/report'].includes(location.hash)) window.history.replaceState(null,'','#ai/callbacks');
+  if (['#ai/workshop','#ai/handoff'].includes(location.hash)) {
+    window.history.replaceState(null,'',location.hash.replace('#ai/','#ai/queries/'));
+  }
+  const [,requested,queryTab] = location.hash.split('/');
   const page = document.querySelectorAll('[data-view]');
   const active = [...page].find(link=>link.dataset.view===requested);
+  const previousView = aiView, previousTab = tab;
   aiView = active?.dataset.view || 'overview';
-  $('#aidex-nav').hidden = seats;
-  if (aiView === 'callbacks') tab = 'tickets';
+  tab = [...document.querySelectorAll('[data-tab]')].some(b=>b.dataset.tab===queryTab) ? queryTab : 'new';
 
+  if (aiView !== previousView || tab !== previousTab) {
+    queryPageIndex=0;
+    $('#query-detail').hidden=true;
+  }
   showAIView();
   if (state) renderQueries();
-  $('#heading').textContent = seats ? 'Seat management' : active?.textContent.trim().replace(/\s+\d+$/, '') || 'AIDEX';
+  $('#heading').textContent = seats ? 'Seat management' : active?.querySelector('.nav-label')?.textContent || 'Dashboard';
   $('#description').textContent = seats ? 'Manage the departures and ticket availability your assistant checks.' : 'Manage your assistant, its approved answers and the customers waiting for you.';
   if(!seats && aiView==='overview')$('#description').textContent='Your enquiries, follow-ups and assistant activity at a glance.';
   if(!seats && aiView==='controls')$('#description').textContent='Manage your adventures, spots and business details.';
   $('#manage-services').hidden=seats||aiView!=='overview';
-  $('#new').hidden = seats || !['queries','workshop','report'].includes(aiView);
+  $('#new').hidden = seats || aiView !== 'queries' || tab === 'handoff';
   $('#ai').hidden = !state || seats;
   $('#seats').hidden = !state || !seats;
   for (const [id,active] of [['ai',!seats],['seats',seats]]) {
@@ -98,65 +105,63 @@ function savedAnswerRow(item) {
     enabled=>api('vendor-publish',{id:item.id,enabled})));
   return row;
 }
-let queryPageIndex=0, querySelection=null, queryScope='';
+const methodLabels = {call:'Phone call',text:'Chat reply',query:'Submitted query'};
+function callbackRow(t) {
+  const pending = needsAttention(t);
+  const status = t.draft_reply ? 'Unsubmitted answer' : t.hold ? 'Booking on hold' : pending ? 'Awaiting answer' : 'Resolved';
+  return queryRow(t,tag(status,pending?'warn':'good'),
+    [t.visitor,t.assignee,pending && dueLabel(t),t.reason].filter(Boolean).join(' · '),
+    [t.context,t.reply && (methodLabels[t.reply_method] || 'Operator reply')+' · '+t.reply].filter(Boolean).join(' · '),
+    actionButton(t.draft_reply?'Continue draft':pending?'Review callback':'Update answer',()=>editReply(t)));
+}
+let queryPageIndex=0;
 function queryDetails(item,kind) {
-  querySelection={item,kind};
   const panel=$('#query-detail'); panel.hidden=false;
-  $('#queries-view .preview').hidden=true;
   panel.replaceChildren();
   const head=node('div',undefined,'qm-detail-head');
-  const close=actionButton('Close',()=>{querySelection=null;panel.hidden=true;$('#queries-view .preview').hidden=false;});
+  const close=actionButton('Close',()=>{panel.hidden=true;});
   head.append(node('h2',kind==='tickets'?'Follow-up details':'Query details'),close);panel.append(head);
   const section=(title,text,cls='')=>{const box=node('section',undefined,cls);box.append(node('h3',title),node('p',text));panel.append(box);};
   section('Experience',productName(item.product));
   section('Original question',item.question,'qm-question');
-  if(kind==='tickets') {
-    section('Context',item.context||'No additional context recorded.');
-    section('Follow-up status',needsAttention(item)?dueLabel(item):'Resolved');
-    if(item.reply)section('Operator reply',item.reply);
-    if(needsAttention(item))panel.append(actionButton('Reply to customer',()=>editReply(item)));
-  } else {
-    const answer=kind==='answers'?item:kind==='asked'?null:state.answers.find(a=>a.id===item.answer_id);
-    section(kind==='asked'?'Recorded reply':'Approved library answer',kind==='asked'?(item.reply||'No reply recorded.'):(answer?.answer||'No approved answer is linked to this question.'),'qm-answer');
-    if(kind==='asked')section('Recorded at',item.created?item.created+' UTC':'Time unavailable');
-    else if(!item.individual)panel.append(actionButton(answer?'Edit approved answer':'Prepare approved answer',()=>editAnswer(answer||{question:item.question,product:item.product})));
-  }
-  const history=node('a','View conversation report','text-link');history.href='#ai/report';panel.append(history);
+  const answer=kind==='answers'?item:state.answers.find(a=>a.id===item.answer_id);
+  section('Approved library answer',answer?.answer||'No approved answer is linked to this question.','qm-answer');
+  if(!item.individual)panel.append(actionButton(answer?'Edit approved answer':'Prepare approved answer',()=>editAnswer(answer||item)));
   panel.focus({preventScroll:true});
   if(matchMedia('(max-width:850px)').matches)panel.scrollIntoView({behavior:'instant',block:'start'});
 }
 function renderQueries() {
-  const el=$('#query-list');el.replaceChildren();
-  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
-  const titles={new:'Questions needing an answer',answers:'Answer library',tickets:'Customers waiting for a response',asked:'Query history'};
-  const descriptions={new:'Review unanswered questions and prepare an approved reply.',answers:'Manage reusable questions and the answers your assistant can use.',tickets:'Review context and send a reply to each customer.',asked:'Recorded questions and the replies given at the time.'};
-  $('#queue-title').textContent=titles[tab];$('#query-description').textContent=descriptions[tab];
-  $('#callback-filter').hidden=tab!=='tickets';
-  const search=$('#query-search').value.toLowerCase().trim();
-  $('#query-search').placeholder={new:'Search customer questions…',answers:'Search answers…',tickets:'Search follow-ups…',asked:'Search history…'}[tab];
-  const scope=$('#query-scope');
-  const products=[...new Set([...state.answers,...state.asked,...state.tickets,...state.report].map(x=>x.product).filter(Boolean))];
-  scope.replaceChildren();for(const id of ['',...products]){const option=node('option',id?productName(id):'All experiences');option.value=id;scope.append(option);}scope.value=queryScope;
-  let rows=tab==='answers'?state.answers.filter(a=>a.kind!=='rule'):tab==='tickets'?state.tickets:tab==='asked'?state.report:state.asked.filter(q=>!q.answer_id);
-  const total=rows.length;
-  rows=rows.filter(q=>(!queryScope||q.product===queryScope)&&[q.question,q.answer,q.reply].some(v=>v?.toLowerCase().includes(search)));
-  if(tab==='tickets'){const filter=$('#callback-status').value;rows=rows.filter(t=>filter==='all'||(filter==='pending'?needsAttention(t):!needsAttention(t)));}
-  const counts=$('#query-summary');counts.replaceChildren();
-  for(const [label,value] of [['Unanswered',state.asked.filter(q=>!q.answer_id).length],['Published answers',state.answers.filter(a=>a.kind!=='rule'&&a.active).length],['Waiting follow-ups',state.tickets.filter(needsAttention).length]]){const box=node('div',undefined,'qm-stat');box.append(node('b',String(value)),node('span',label));counts.append(box);}
+  const el = $('#query-list');
+  el.replaceChildren();
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.tab === tab)));
+  const search = $('#query-search').value.toLowerCase().trim();
+  const callbacks = aiView === 'callbacks';
+  $('#queue-title').textContent = callbacks ? 'Callback alerts' : 'Query management';
+  $('#callback-filter').hidden = !callbacks;
+  if (!callbacks && (aiView !== 'queries' || !['answers','new'].includes(tab))) return;
+  const gaps = state.asked.filter(q=>!q.answer_id);
+  const answers = state.answers.filter(a=>a.kind!=='rule');
+  const scope = $('#query-scope'), selected = scope.value;
+  const products = new Set([...answers,...state.asked,...state.tickets].map(q=>q.product).filter(Boolean));
+  options(scope,[['','All experiences'],...Array.from(products,id=>[id,productName(id)])],selected);
+  const counts = $('#query-summary');
+  counts.replaceChildren();
+  for (const [label,value] of [['Unanswered',gaps.length],['Published answers',answers.filter(a=>a.active).length],['Waiting follow-ups',state.tickets.filter(needsAttention).length]]) {
+    const box=node('div',undefined,'qm-stat'); box.append(node('b',value),node('span',label)); counts.append(box);
+  }
+  const filter = $('#callback-status').value;
+  const items = callbacks ? state.tickets : tab==='answers' ? answers : gaps;
+  const rows=items.filter(q=>(!scope.value||q.product===scope.value) && [q.question,q.answer,q.reply].some(v=>v?.toLowerCase().includes(search))
+    && (!callbacks||filter==='all'||needsAttention(q)===(filter==='pending')));
   queryPageIndex=Math.min(queryPageIndex,Math.max(0,Math.ceil(rows.length/6)-1));
-  const slice=rows.slice(queryPageIndex*6,queryPageIndex*6+6);
-  for(const item of slice){
-    const row=node('article',undefined,'qm-row');
-    const avatar=node('span',undefined,'qm-avatar');avatar.append(icon(tab==='answers'?'book':tab==='asked'?'clock':'chat'));avatar.setAttribute('aria-hidden','true');
-    const copy=node('div',undefined,'qm-row-copy');copy.append(node('h3',item.question||'Question unavailable'),node('small',productName(item.product)+(item.created?' · '+item.created+' UTC':item.hits?' · Asked '+item.hits+' times':'')));
-    const pending=tab==='tickets'?needsAttention(item):tab==='new';
-    const label=tab==='answers'?(item.active?'Published':'Paused'):tab==='tickets'?(pending?'Awaiting reply':'Resolved'):tab==='asked'?(item.solved?'Answered':'Not solved'):missingLabel(item);
-    row.append(avatar,copy,tag(label,pending?'warn':label==='Paused'?'neutral':'good'));
-    row.append(actionButton(tab==='tickets'?'Review & reply':tab==='answers'?'View answer':'View details',()=>{for(const r of el.children)r.classList.remove('selected');row.classList.add('selected');queryDetails(item,tab);}));
-    if(tab==='answers')row.append(makeSwitch('Published: '+item.question,'',Boolean(item.active),enabled=>api('vendor-publish',{id:item.id,enabled})));
+  for (const q of rows.slice(queryPageIndex*6,queryPageIndex*6+6)) {
+    if (callbacks) { el.append(callbackRow(q)); continue; }
+    const row=tab==='answers'?savedAnswerRow(q):queryRow(q,tag(q.individual?'Operator only':missingLabel(q),'warn'),
+      productName(q.product)+' · Asked '+q.hits+(q.hits===1?' time':' times'),'',q.individual?null:actionButton('Prepare answer',()=>editAnswer(q)));
+    row.append(actionButton('View details',()=>queryDetails(q,tab)));
     el.append(row);
   }
-  if(!rows.length)empty(el,total?'No results match these filters. Try another search or experience.':{new:'You’re all caught up. Unanswered customer questions will appear here.',answers:'Build your answer library using Add custom query.',tickets:'No customer follow-ups yet.',asked:'Recorded customer questions will appear here after a conversation.'}[tab]);
+  if (!rows.length) empty(el,items.length?'No results match these filters.':callbacks?'No follow-ups match this view.':tab==='answers'?'Add your first custom query.':'No unanswered questions.');
   const pager=$('#query-pagination');pager.replaceChildren();pager.append(node('span',rows.length?'Showing '+(queryPageIndex*6+1)+'–'+Math.min(rows.length,queryPageIndex*6+6)+' of '+rows.length:'0 results'));
   const previous=actionButton('Previous',()=>{queryPageIndex--;renderQueries();}),next=actionButton('Next',()=>{queryPageIndex++;renderQueries();});previous.disabled=queryPageIndex===0;next.disabled=(queryPageIndex+1)*6>=rows.length;pager.append(previous,next);
 }
@@ -164,11 +169,15 @@ function showAIView() {
   const queryPage = ['queries','callbacks'].includes(aiView);
   $('#queries-view').hidden = !queryPage;
   $('#queries-view .tabs').hidden = aiView !== 'queries';
-  for (const view of ['overview','report','workshop','rules','controls','channels','handoff']) {
+  $('#queue-content').hidden = aiView === 'queries' && ['workshop','handoff'].includes(tab);
+  for (const panel of ['workshop','handoff']) {
+    $('#'+panel+'-view').hidden = aiView !== 'queries' || tab !== panel;
+  }
+  for (const view of ['overview','rules','controls','channels']) {
     $('#'+view+'-view').hidden = aiView !== view;
   }
   for (const link of document.querySelectorAll('[data-view]')) {
-    if (link.dataset.view === aiView) link.setAttribute('aria-current','page');
+    if (!isSeats() && link.dataset.view === aiView) link.setAttribute('aria-current','page');
     else link.removeAttribute('aria-current');
   }
 }
@@ -180,53 +189,6 @@ function renderQueryInsights(gaps) {
       actionButton('Prepare answer',()=>editAnswer(q))));
   }
   if (!top.children.length) empty(top,'No unanswered questions.');
-}
-let reportExport = [];
-function renderReport() {
-  const rows = $('#report-rows');
-  const expanded = new Set([...rows.querySelectorAll('details[open]')].map(d=>d.dataset.visitor));
-  rows.replaceChildren();
-  reportExport = [];
-  const filter = $('#report-filter').value;
-  const search = $('#report-search').value.trim().toLowerCase();
-  const tickets = new Map(state.tickets.filter(t=>t.query_ref).map(t=>[t.query_ref,t]));
-  const groups = new Map(), counts = {bot:0,operator:0,open:0};
-  const labels = {bot:'Solved by chatbot',operator:'Solved by operator',open:'Unsolved'};
-  for (const q of state.report) {
-    const t = tickets.get(q.ref);
-    const outcome = t ? (needsAttention(t)?'open':'operator') : q.solved?'bot':'open';
-    counts[outcome]++;
-    if (filter !== 'all' && filter !== outcome) continue;
-    if (![q.visitor,q.question,q.reply,t?.reply].some(v=>v?.toLowerCase().includes(search))) continue;
-    if (!groups.has(q.visitor)) groups.set(q.visitor,[]);
-    groups.get(q.visitor).push({q,t,outcome});
-  }
-  metrics('#report-metrics',[['Recorded questions',state.report.length,'book'],['Solved by chatbot',counts.bot,'chat'],['Solved by operator',counts.operator,'handoff'],['Unsolved',counts.open,'clock']]);
-  for (const [visitor,events] of groups) {
-    const details = node('details'), open = events.filter(e=>e.outcome==='open').length;
-    details.dataset.visitor=visitor;
-    details.open=expanded.has(visitor) || groups.size===1 || Boolean(search);
-    details.append(node('summary',visitor+' · '+events.length+' shown · '+(events.length-open)+' solved · '+open+' unsolved'));
-    for (const {q,t,outcome} of [...events].reverse()) {
-      const gap=state.asked.find(a=>a.question===q.question && a.product===q.product && !a.answer_id && !a.individual);
-      const next=t && outcome==='open' ? [t.assignee,t.reason,t.hold?'Booking on hold':'Awaiting reply'].join(' · ') :
-        outcome==='open' ? (gap?'Missing approved answer':'Awaiting clarification or customer action') : 'Complete';
-      const card=queryRow({question:q.question || 'Wording unavailable'},tag(labels[outcome],outcome==='open'?'warn':'good'),(q.created || 'Time unavailable')+' UTC');
-      card.append(node('p','Chatbot · '+(q.reply || 'No reply recorded')));
-      if(t?.reply) card.append(node('p','Operator · '+t.reply));
-      card.append(node('small',next));
-      if(t && outcome==='open') card.append(actionButton('Reply to traveller',()=>editReply(t)));
-      if(gap) card.append(actionButton('Prepare reusable answer',()=>editAnswer(gap)));
-      details.append(card);
-      reportExport.push([visitor,q.created,q.question,q.reply,t?.reply,labels[outcome],next]);
-    }
-    rows.append(details);
-  }
-  const legacy = state.usage.queries-state.report.length;
-  $('#report-legacy').hidden = legacy<=0;
-  $('#report-legacy').textContent = legacy+' earlier enquiries have aggregate counts only.';
-  $('#export-report').disabled = !reportExport.length;
-  $('#report-empty').hidden = Boolean(reportExport.length);
 }
 const workspaceSwitches = [
   ['library_enabled','Answer from the published library','When paused, library enquiries go directly to the operator.'],
@@ -265,15 +227,57 @@ function renderSwitches() {
     }
   }
 }
-function renderWorkshop() {
-  const gaps=$('#workshop-gaps'), ideas=$('#workshop-ideas');
-  gaps.replaceChildren(); ideas.replaceChildren();
-  for(const q of state.asked.filter(q=>!q.answer_id && !q.individual)) {
-    const draft=state.answers.find(a=>a.question===q.question && a.product===q.product);
-    gaps.append(queryRow(q,tag('Customer question','warn'),'Asked '+q.hits+' time(s)','',
-      actionButton(draft?'Review draft':'Write answer',()=>editAnswer(draft || q))));
+function renderDirectory() {
+  const entries = new Map();
+  function entry(item) {
+    const key = JSON.stringify([item.product || '',item.question.trim().toLowerCase()]);
+    if (!entries.has(key)) entries.set(key,{question:item.question,product:item.product,saved:new Set(),replies:new Set()});
+    return entries.get(key);
   }
-  if(!gaps.children.length) empty(gaps,'No missing reusable answers.');
+  const byId = new Map(state.answers.map(a=>[a.id,a]));
+  for (const a of state.answers) entry(a).saved.add(a);
+  for (const q of state.asked) {
+    const row = entry(q);
+    row.asked = q;
+    if (byId.has(q.answer_id)) row.saved.add(byId.get(q.answer_id));
+  }
+  for (const e of state.exchanges) {
+    if (e.answer) entry(e).replies.add('Assistant reply · '+e.answer);
+  }
+  for (const t of state.chat_questions || []) {
+    const row = entry(t);
+    if (t.outcome === 'answered') row.replies.add('Assistant reply · '+t.reply);
+  }
+  for (const t of state.tickets) {
+    const row = entry(t);
+    if (t.reply) row.replies.add('Reply to '+t.visitor+' · '+t.reply);
+    if (needsAttention(t)) row.openTicket = t;
+  }
+  const list = $('#workshop-directory'), search = $('#workshop-search').value.trim().toLowerCase();
+  list.replaceChildren();
+  for (const item of [...entries.values()].sort((a,b)=>a.question.localeCompare(b.question))) {
+    const saved = [...item.saved], scope = productName(item.product);
+    const searchable = [item.question,scope,...saved.flatMap(a=>[a.answer,a.variants]),...item.replies];
+    if (!searchable.some(s=>s?.toLowerCase().includes(search))) continue;
+    const answered = saved.some(a=>a.active) || item.replies.size > 0;
+    const label = answered ? 'Answered' : saved.length ? 'Paused' : 'Unanswered';
+    const row = queryRow(item,tag(label,answered?'good':'warn'),scope);
+    for (const a of saved) {
+      row.append(node('p',a.answer),actionButton(a.active?'Edit published answer':'Edit paused answer',()=>editAnswer(a)));
+    }
+    for (const reply of item.replies) {
+      if (!saved.some(a=>reply==='Assistant reply · '+a.answer)) row.append(node('p',reply));
+    }
+    if (item.openTicket) row.append(actionButton('Review callback',()=>editReply(item.openTicket)));
+    if (!saved.length && item.asked && !item.asked.individual) row.append(actionButton('Prepare answer',()=>editAnswer(item.asked)));
+    list.append(row);
+  }
+  if (!list.children.length) empty(list,search?'No matching questions or answers.':'No questions in this workspace yet.');
+}
+function renderWorkshop() {
+  renderDirectory();
+  const ideas=$('#workshop-ideas');
+  ideas.replaceChildren();
   for(const question of state.ideas) {
     const item={question,product:experience};
     ideas.append(queryRow(item,tag('Suggested','neutral'),productName(experience),'',actionButton('Prepare answer',()=>editAnswer(item))));
@@ -283,21 +287,19 @@ function renderWorkshop() {
 function renderAI() {
   const gaps = state.asked.filter(q=>!q.answer_id);
   renderQueryInsights(gaps.filter(q=>!q.individual));
-  renderReport();
   renderWorkshop();
   renderSwitches();
   for(const key of ["name","theme","avatar"]) field($("#card-settings"),key).value=state.profile[key];
+  $('#outgoing-description').textContent = state.callback_email === 'needs-sender'
+    ? 'Callback emails are queued until an email sender is connected.'
+    : 'Track notification status for submitted replies.';
   const outbox=$('#outbox');outbox.replaceChildren();
   for(const msg of state.outbox) outbox.append(queryRow({question:msg.visitor},tag(msg.channel,'neutral'),msg.created+' UTC · '+(msg.delivery_status || 'Queued locally'),msg.reply));
-  if(!outbox.children.length) empty(outbox,'Resolved replies appear here when a traveller chooses a demo messaging channel.');
+  if(!outbox.children.length) empty(outbox,'Callback emails and outgoing messages appear here after a reply is submitted.');
   const callbacks = $('#dashboard-callbacks');
   callbacks.replaceChildren();
-  for (const t of [...state.tickets].sort((a,b)=>Number(needsAttention(b))-Number(needsAttention(a)))) {
-    const open = needsAttention(t);
-    callbacks.append(queryRow(t,tag(open?(t.hold?'Booking on hold':'Awaiting reply'):'Resolved',open?'warn':'good'),
-      [t.assignee,dueLabel(t)].filter(Boolean).join(' · '),t.reply || t.context,open?actionButton('Reply to customer',()=>editReply(t)):null));
-  }
-  if (!callbacks.children.length) empty(callbacks,'No callbacks yet. Customer handoffs and cancelled departures appear here.');
+  for (const t of state.tickets.filter(needsAttention)) callbacks.append(callbackRow(t));
+  if (!callbacks.children.length) empty(callbacks,'No alerts need your attention.');
   showAIView();
   metrics('#usage-metrics',[
     ['Customers who chatted',state.usage.customers,'chat'],
@@ -314,28 +316,13 @@ function renderAI() {
     for (const key of ['name','city','duration','description','price']) field($('#listing-settings'),key).value = activity[key];
     $('#listing-preview').href = '/#experience?' + new URLSearchParams({id:experience});
   }
-  field($('#rules-settings'),'age').value = activity?.age ?? '';
+  for (const key of ['age','max_age','health_policy','equipment']) field($('#rules-settings'),key).value = activity?.[key] ?? '';
   field($('#rules-settings'),'meeting').value = activity?.meeting ?? '';
   field($('#routing-settings'),'owner').value = state.settings.handoff_owner;
-  const alerts = $('#alert-list');
-  alerts.replaceChildren();
-  for (const t of state.tickets.filter(needsAttention)) {
-    alerts.append(queryRow(t,tag(t.hold?'Booking check':'Follow-up','warn'),t.assignee,t.context,actionButton('Review',()=>editReply(t))));
-  }
-  if (!alerts.children.length) empty(alerts,'No enquiries need operator attention.');
   for (const [id,count] of [['query-count',gaps.length],['callback-count',state.tickets.filter(needsAttention).length]]) {
     $('#'+id).textContent = count;
     $('#'+id).hidden = !count;
   }
-  const day = state.slots[0]?.day;
-  $('#preview-date').textContent = day ? displayDate(day) : '';
-  const el = $('#preview'); el.replaceChildren();
-  for (const s of state.slots.filter(s=>s.day===day).slice(0,3)) {
-    const row = node('div',undefined,'departure'), info = node('div');
-    info.append(node('strong',productName(s.product)),node('small',s.time));
-    row.append(info,seatBadge(s)); el.append(row);
-  }
-  if (!day) empty(el,'No scheduled departures.');
   renderQueries();
 }
 function seatBadge(s) {
@@ -355,7 +342,8 @@ function renderSeats() {
   metrics('#seat-metrics',[['Booked seats',open.reduce((n,s)=>n+booked(s),0),'ticket'],['Vacant seats',open.reduce((n,s)=>n+s.remaining,0),'clock']]);
   const body = $('#inventory'); body.replaceChildren();
   for (const s of rows) {
-    const row = node('tr'), available = node('td'), actions = node('td');
+    const row = node('tr'), available = node('td'), actionCell = node('td');
+    const actions = node('div',undefined,'seat-actions');
     available.append(seatBadge(s));
     if (!s.cancelled) {
       actions.append(makeSwitch('Accept bookings','For the '+s.time+' departure',!s.paused,enabled=>api('slot-sales',{slot:s.id,enabled})));
@@ -365,20 +353,25 @@ function renderSeats() {
         openForm('cancel');
       }));
     }
-    row.append(node('td',s.time),node('td',booked(s)),available,actions);
+    actionCell.append(actions);
+    const time = node('th',s.time);
+    time.scope = 'row';
+    const reserved = node('td',booked(s));
+    reserved.dataset.label = 'Booked seats';
+    available.dataset.label = 'Vacant seats';
+    row.append(time,reserved,available,actionCell);
     body.append(row);
   }
   $('#no-slots').hidden = Boolean(rows.length);
 }
 function watchingQueue() {
-  return !document.hidden && !isSeats() && ['overview','callbacks','queries','report','handoff'].includes(aiView) &&
+  return !document.hidden && !isSeats() && ['overview','callbacks','queries'].includes(aiView) &&
     !document.querySelector('dialog[open]');
 }
 let lastDeskSnapshot = '', refreshingQueue = false;
 async function load(message = '', reset = false, background = false) {
   const seq = ++generation;
   const date = reset?'':$('#date').value;
-  if (reset) tab = 'new';
   if (!background) {
     state = null; showModule(); $('#new').disabled = true;
     statusBox.textContent = 'Loading workspace…';
@@ -420,7 +413,16 @@ function editReply(item) {
   const form = $('#reply');
   $('#reply-question').textContent = item.question;
   $('#reply-context').textContent = item.context;
-  field(form,'reply').value = item.reply;
+  $('#reply-delivery').textContent = item.account_callback
+    ? 'Submitting shares the answer in chat and queues a notification for the customer’s account email. Track it in Channels.'
+    : 'Submitting shares the answer in chat. This enquiry has no linked customer email.';
+  const call = $('#call-customer');
+  call.hidden = !item.call_number;
+  if (item.call_number) call.href = 'tel:+'+item.call_number;
+  else call.removeAttribute('href');
+  call.onclick = () => {field(form,'method').value = 'call';};
+  field(form,'reply').value = item.draft_reply ?? item.reply;
+  field(form,'method').value = item.draft_method || item.reply_method || 'text';
   field(form,'clear').checked = false;
   field(form,'clear').closest('label').hidden = !item.hold;
   openForm('reply');
@@ -442,17 +444,18 @@ function saveForm(id, action, payload, message) {
     form.dataset.saving = 'true';
     const buttons = form.querySelectorAll('button'); buttons.forEach(b=>b.disabled=true);
     try {
-      await api(action,payload(form));
-      dialog.close(); await load(message);
+      const draft = event.submitter?.value === 'draft' && action === 'reply';
+      await api(draft ? 'callback-draft' : action,payload(form));
+      dialog.close(); await load(draft ? 'Draft saved. The callback is still open.' : message);
     } catch (err) {form.querySelector('.form-status').textContent = err.message;}
     finally {delete form.dataset.saving; buttons.forEach(b=>b.disabled=false);}
   };
   dialog.oncancel = event => {if (form.dataset.saving) event.preventDefault();};
 }
 saveForm('editor','vendor-save',form=>({...Object.fromEntries(new FormData(form)),id:answerId,active:field(form,'active').checked}),'Saved to your business workspace.');
-saveForm('reply','reply',form=>({id:ticket.id,reply:field(form,'reply').value,clear:field(form,'clear').checked}),'Reply sent to the customer’s My trips.');
+saveForm('reply','reply',form=>({id:ticket.id,version:ticket.callback_version,method:field(form,'method').value,reply:field(form,'reply').value,clear:field(form,'clear').checked}),'Answer saved to the customer’s chat.');
 saveForm('capacity','set-capacity',form=>({slot:departure.id,previous:departure.capacity,capacity:field(form,'capacity').valueAsNumber}),'Departure capacity updated.');
-saveForm('cancel','cancel-slot',()=>({slot:departure.id}),'Departure cancelled. Any affected bookings are in Follow-ups.');
+saveForm('cancel','cancel-slot',()=>({slot:departure.id}),'Departure cancelled. Any affected bookings are in Callbacks.');
 function settingsForm(id, action, payload, message) {
   const form = $(id);
   form.onsubmit = async event => {
@@ -467,29 +470,20 @@ function settingsForm(id, action, payload, message) {
 }
 settingsForm('#listing-settings','vendor-listing',form=>({...Object.fromEntries(new FormData(form)),product:experience,price:field(form,'price').valueAsNumber}),'Experience listing updated.');
 settingsForm('#card-settings','vendor-profile',form=>Object.fromEntries(new FormData(form)),'Marketplace card saved.');
-settingsForm('#rules-settings','vendor-rules',f=>({product:experience,age:field(f,'age').valueAsNumber,meeting:field(f,'meeting').value}),'Experience rules published.');
+settingsForm('#rules-settings','vendor-rules',f=>({product:experience,age:field(f,'age').valueAsNumber,max_age:field(f,'max_age').valueAsNumber || null,health_policy:field(f,'health_policy').value,equipment:field(f,'equipment').value,meeting:field(f,'meeting').value}),'Experience rules published.');
 settingsForm('#routing-settings','vendor-routing',f=>({owner:field(f,'owner').value}),'New follow-up owner saved.');
-$('#report-filter').onchange = renderReport;
-$('#report-search').oninput = renderReport;
-$('#export-report').onclick = () => {
-  const cell = value => {
-    const safe = /^[=+@\-\t\r]/.test(value) ? "'"+value : value;
-    return '"'+safe.replaceAll('"','""')+'"';
-  };
-  const lines = [['Traveller','Asked (UTC)','Question','Chatbot reply','Operator reply','Outcome','Next action'],...reportExport].map(row=>row.map(v=>cell(v || '')).join(','));
-  const url = URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));
-  const link = node('a');
-  link.href = url; link.download = vendor+'-query-report.csv'; link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
-};
-$('#query-search').oninput = ()=>{queryPageIndex=0;renderQueries();};
-$('#query-scope').onchange=event=>{queryScope=event.target.value;queryPageIndex=0;renderQueries();};
-$('#callback-status').onchange = renderQueries;
+function changeQueryFilter() { queryPageIndex=0; $('#query-detail').hidden=true; renderQueries(); }
+$('#query-search').oninput = changeQueryFilter;
+$('#query-scope').onchange = changeQueryFilter;
+$('#workshop-search').oninput = renderDirectory;
+$('#callback-status').onchange = changeQueryFilter;
 $('#refresh').onclick = () => load('Workspace refreshed.');
 $('#new').onclick = () => editAnswer();
 $('#add-rule').onclick = () => editAnswer({kind:'rule'});
 $('#date').onchange = renderSeats;
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;queryPageIndex=0;querySelection=null;$('#query-detail').hidden=true;$('#queries-view .preview').hidden=false;renderQueries();});
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+  location.hash = b.dataset.tab === 'new' ? '#ai/queries' : '#ai/queries/'+b.dataset.tab;
+});
 document.querySelectorAll('dialog .close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 window.addEventListener('hashchange',showModule);
 async function start() {

@@ -32,3 +32,31 @@
 @media(max-width:600px){.ws-dialog{padding:18px 14px}.ws-dialog>h2{font-size:20px}.ws-dialog>button:first-of-type{top:12px;right:12px}.ws-form fieldset{grid-template-columns:1fr}.ws-form>.ws-footer{bottom:-18px;flex-wrap:wrap}.ws-form>.ws-footer button{flex:1}.ws-form>.ws-footer button:last-child{margin-left:0}.ws-steps{gap:4px}.ws-dialog .ws-steps button{padding:8px;font-size:12px}.ws-toolbar>label{width:100%;min-width:0}.ws-card{padding:18px}.ws-card .ws-toolbar{gap:8px}.ws-card .ws-toolbar button{flex-basis:40%}}
 
 .ws-card .ws-price{font-size:22px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+
+.ws-assistant{grid-column:1/-1;padding:14px;border:1px solid #c7d4dc;border-radius:10px}.ws-assistant summary{cursor:pointer;font-weight:650}.ws-assistant label{display:block;margin:12px 0}.ws-assistant textarea{display:block;width:100%;min-height:6em}.ws-assistant input[type=checkbox]{width:auto;margin-inline-start:8px}
+
+.ws-options summary,.ws-settings summary{cursor:pointer;font-weight:600;padding:12px;border-radius:8px}
+.ws-options summary:focus-visible,.ws-settings summary:focus-visible{outline:2px solid var(--accent)}
+.ws-options[open] button{display:block;width:100%;margin-top:6px}
+.ws-header{align-items:flex-start}.ws-header h2{align-self:center}
+.ws-settings{margin-top:20px;background:white;border:1px solid var(--line);border-radius:12px}
+.ws-settings>summary{padding:18px}.ws-settings .desk-form,.ws-settings .switch-list{margin:16px}
+.ws-grid>.ws-empty{grid-column:1/-1}.ws-empty button{margin:0}
+.ws-card>.ws-toolbar{align-items:flex-start;margin-bottom:0}
+.ws-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px}
+.ws-gallery:empty{display:none}.ws-gallery img{width:100%;height:84px;object-fit:cover;border-radius:8px}.ws-gallery button{width:100%}
+.ws-dialog,.ws-form,.ws-form>label{box-sizing:border-box;min-width:0}
+@media(max-width:600px){.ws-header h2{width:100%;margin:0}.ws-header>button{flex:0 1 auto}.ws-card .ws-toolbar button{flex-basis:auto}.ws-form>.ws-footer{position:static}.ws-options{max-width:100%}}
+
+#service-workspace > .ws-header {margin-top: 0}
+#service-workspace > .ws-toolbar:not(.ws-header) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: end;
+  padding: var(--panel-inset);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ws-type-tabs {grid-column: 1 / -1}
+.ws-settings .desk-form, .ws-settings .switch-list {margin: 0}

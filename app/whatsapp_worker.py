@@ -28,22 +28,26 @@ def run():
         if not job:
             time.sleep(2)
             continue
-        if job["service_until"] is not None:
+        if job["service_until"] is not None and not job["enquiry"]:
             if job["service_until"] <= time.time():
                 with db:
                     db.execute("UPDATE wa_jobs SET status='expired' WHERE ticket=?", (job["ticket"],))
                 continue
             body = {"messaging_product":"whatsapp", "biz_opaque_callback_data":job["ticket"],
                     "to":job["recipient"], "type":"text", "text":{"body":job["reply"]}}
-        elif not template:
+        elif not template or not job["enquiry"]:
             with db:
                 db.execute("UPDATE wa_jobs SET status='review' WHERE ticket=?", (job["ticket"],))
             continue
         else:
-            values = [job[key] for key in ("business","context","question","reply")]
-            body = {"messaging_product":"whatsapp","biz_opaque_callback_data":job["ticket"],"to":job["recipient"],"type":"template","template":{
-                "name":template,"language":{"code":language},"components":[{"type":"body","parameters":[
-                    {"type":"text","text":" ".join(value.split())} for value in values]}]}}
+            components = [
+                {"type":"body", "parameters":[{"type":"text", "text":job["business"]}]},
+                {"type":"button", "sub_type":"url", "index":"0",
+                 "parameters":[{"type":"text", "text":job["enquiry"]}]},
+            ]
+            body = {"messaging_product":"whatsapp", "biz_opaque_callback_data":job["ticket"],
+                    "to":job["recipient"], "type":"template", "template":{
+                        "name":template, "language":{"code":language}, "components":components}}
         req = Request(f"https://graph.facebook.com/{version}/{sender}/messages",
                       data=json.dumps(body).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         message_id = None

@@ -119,7 +119,8 @@
       status.textContent = '';
       try { await work(); }
       catch (err) {
-        const messages = {'auth/invalid-credential':'Check your email and password and try again.', 'auth/email-already-in-use':'This email already has an account. Sign in to continue.', 'auth/credential-already-in-use':'That number is already linked to another account.', 'auth/invalid-verification-code':'That code did not match. Try again.', 'auth/code-expired':'This code has expired. Request another code.', 'auth/too-many-requests':'Too many attempts. Please try again later.', 'auth/weak-password':'Choose a stronger password of at least six characters.'};
+        const signInMismatch = 'The email and password do not match. Use Show to check the password, including capitals and any spaces.';
+        const messages = {'auth/invalid-credential':signInMismatch, 'auth/wrong-password':signInMismatch, 'auth/user-not-found':signInMismatch, 'auth/email-already-in-use':'This email already has an account. Sign in to continue.', 'auth/credential-already-in-use':'That number is already linked to another account.', 'auth/invalid-verification-code':'That code did not match. Try again.', 'auth/code-expired':'This code has expired. Request another code.', 'auth/too-many-requests':'Too many attempts. Please try again later.', 'auth/weak-password':'Choose a stronger password of at least six characters.'};
         status.textContent = messages[err.code] || ('Could not complete this step. Please retry.' + (err.code ? ' (' + err.code + ')' : ''));
       } finally { busy = false; button.disabled = false; render(); }
     });

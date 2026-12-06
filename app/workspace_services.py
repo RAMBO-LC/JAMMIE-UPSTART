@@ -89,7 +89,7 @@ def limits(item, submit):
 def validate(db,vendor,kind,d,submit,ident=None):
     if kind not in ('single','package'): raise ValueError('Choose Single Adventure or Adventure Package.')
     if not isinstance(d,dict): raise ValueError('Invalid service.')
-    for key in ('title','category','about','medical','participant_rules','weather_policy','offer_text'):
+    for key in ('media_description','title','category','about','medical','participant_rules','weather_policy','offer_text'):
         d[key]=text(d.get(key,''),5000,submit and key in ('title','category','about','medical','participant_rules','weather_policy'))
     for key in ('highlights','inclusions','exclusions','operating_days','times','blackouts','photos','variants','items'):
         if not isinstance(d.get(key,[]),list) or len(d.get(key,[]))>60: raise ValueError('Invalid '+key+'.')
@@ -138,6 +138,18 @@ def validate(db,vendor,kind,d,submit,ident=None):
                 if linked['type']!='single': raise ValueError('Link only single adventures.')
     return d
 
+def simple_fields(data, publish):
+    if not isinstance(data, dict):
+        raise ValueError('Invalid listing.')
+    fields = {}
+    for key,limit in [('title',100), ('availability',500), ('policy',2000)]:
+        fields[key] = text(data.get(key,''),limit,publish)
+    price = data.get('price')
+    if price is None and publish:
+        raise ValueError('Enter a price per guest.')
+    fields['price'] = None if price is None else number(price,'price',0.01)
+    return fields
+
 def unpack(row):
     result=dict(row); result['details']=json.loads(result['details']); return result
 
@@ -174,6 +186,27 @@ def handle(db,vendor,data):
         db.execute('UPDATE vendor_spots SET deleted=1 WHERE id=? AND vendor=?',(data['id'],vendor)); return dict(ok=True)
     ident=data.get('id')
     row=owned(db,'vendor_services',vendor,ident) if ident else None
+    if action=='workspace-simple-save':
+        kind=data.get('type')
+        if kind not in ('single','package') or (row and kind!=row['type']):
+            raise ValueError('Choose a valid listing type.')
+        publish=data.get('submit') is True
+        details=json.loads(row['details']) if row else {}
+        details.update(simple_fields(data.get('details'),publish))
+        if 'photos' in data['details']:
+            photos=data['details']['photos']
+            if not isinstance(photos,list) or len(photos)>60: raise ValueError('Invalid image pack.')
+            for photo in photos:
+                if not isinstance(photo,str): raise ValueError('Invalid photo.')
+                if photo.startswith('/api/media/'):
+                    if not db.execute("SELECT 1 FROM vendor_files WHERE id=? AND vendor=? AND kind='media' AND mime LIKE 'image/%'",(photo[11:],vendor)).fetchone(): raise ValueError('Choose your own uploaded photos.')
+                else: url(photo)
+            details['photos']=photos
+        details.update(simple_listing=True,legacy=False)
+        ident=ident or 'service-'+uuid.uuid4().hex
+        status='published' if publish else 'draft'
+        db.execute('INSERT INTO vendor_services VALUES(?,?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET status=excluded.status,details=excluded.details,updated=excluded.updated',(ident,vendor,kind,status,json.dumps(details),now()))
+        return dict(id=ident,status=status)
     if action=='workspace-service-save':
         submit=data.get('submit') is True; kind=data.get('type'); details=validate(db,vendor,kind,copy.deepcopy(data['details']),submit,ident)
         details.pop('legacy',None)
@@ -197,7 +230,10 @@ def handle(db,vendor,data):
     elif action=='workspace-service-status':
         target=data.get('status')
         if target not in ('paused','published'): raise ValueError('Choose Pause or Activate.')
-        if target=='published': validate(db,vendor,row['type'],json.loads(row['details']),True,ident)
+        if target=='published':
+            details=json.loads(row['details'])
+            if details.get('simple_listing'): simple_fields(details,True)
+            else: validate(db,vendor,row['type'],details,True,ident)
         db.execute('UPDATE vendor_services SET status=?,updated=? WHERE id=? AND vendor=?',(target,now(),ident,vendor))
     else: raise ValueError('Unknown workspace action.')
     return dict(ok=True)
@@ -210,5 +246,6 @@ def products(db, include_hidden=False):
         locations=[json.loads(x[0]) for sid in spots if (x:=db.execute('SELECT details FROM vendor_spots WHERE id=?',(sid,)).fetchone())]
         variants=d.get('variants',[]) if r['type']=='single' else d.get('items',[])
         price=min((v.get('price') or 0 for v in variants),default=0) if r['type']=='single' else d.get('price',0)
+        if d.get('simple_listing'): price=d.get('price')
         result[r['id']]=dict(id=r['id'],name=d.get('title','Untitled'),category=d.get('category','Adventure'),city=', '.join(dict.fromkeys(s['city'] for s in locations)),meeting=locations[0]['name'] if locations else '',image='bungee',photo=(d.get('photos') or [''])[0],price=price or 0,age=max((v.get('age_min') or 0 for v in variants),default=0),duration=d.get('legacy_duration') or str(d.get('duration_min') or '')+'–'+str(d.get('duration_max') or '')+' minutes',description=d.get('about',''),service_type=r['type'],service_details=d,status=r['status'],deleted=bool(r['deleted']))
     return result

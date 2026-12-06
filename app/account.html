@@ -16,9 +16,9 @@
     <nav id="auth-mode" aria-label="Sign-in options" hidden><button type="button" id="create-mode">Create account</button><button type="button" id="login-mode">Sign in</button></nav>
     <small id="progress" aria-live="polite"></small><h1 id="title">Your account</h1><p id="description">Loading account settings…</p>
     <form id="credentials" class="stack" hidden>
-      <label class="field">Email address<input name="email" type="email" autocomplete="email" required></label>
+      <label class="field">Email address<input name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
       <label class="field" for="account-password">Password</label>
-      <div class="password-row"><input id="account-password" name="password" type="password" autocomplete="new-password" aria-describedby="password-help" required><button id="show-password" type="button" aria-label="Show password" aria-pressed="false">Show</button></div>
+      <div class="password-row"><input id="account-password" name="password" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="new-password" aria-describedby="password-help" required><button id="show-password" type="button" aria-label="Show password" aria-pressed="false">Show</button></div>
       <small id="password-help">Use at least 6 characters.</small>
       <button class="primary" id="submit-email">Create account</button>
       <button type="button" id="reset-password" hidden>Reset password</button>

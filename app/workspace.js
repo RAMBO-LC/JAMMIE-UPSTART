@@ -1,7 +1,7 @@
 'use strict';
 (async function(){
   const root=document.getElementById('service-workspace');
-  let vendor, state, current=null, step=0, serviceType='single', view='single';
+  let vendor, state, view='single';
   const node=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
   let dirty=false, saving=false;
   const button=(label,run)=>{
@@ -18,7 +18,7 @@
     };return b;
   };
   const message=node('p','','form-status');message.setAttribute('role','status');
-  async function api(action,data={}){const r=await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,vendor,...data})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not save.');return d;}
+  async function api(action,data={}){const r=await window.aidexFetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,vendor,visitor:'Operator',...data})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not save.');return d;}
   function input(parent,key,label,type='text',value='',choices=null){const l=node('label',label);let f=node(choices?'select':type==='textarea'?'textarea':'input');f.name=key;if(!choices&&type!=='textarea')f.type=type;
     if(choices)for(const [v,t] of choices){const o=node('option',t);o.value=v;f.append(o);}
     if(type==='checkbox')f.checked=!!value;else f.value=value??'';
@@ -32,20 +32,31 @@
   window.addEventListener('beforeunload',e=>{if(modal.open&&dirty){e.preventDefault();e.returnValue='';}});
 
   function open(title){modal.replaceChildren();modal.append(node('h2',title),button('Close',requestClose));if(!modal.open)modal.showModal();}
-  const categories=['Birdwatching','Bungee','Culture','Cycling','Heritage Walk','Hot Air Balloon','Kayaking','Paragliding','Photography','Rafting','Swing','Trekking','Zipline'];
   async function reload(){state=await api('workspace-state');render();}
   const spotName=id=>state.spots.find(s=>s.id===id)?.details.name||'No spot selected';
   function render(){
-    root.replaceChildren();const header=node('div',undefined,'ws-toolbar');header.append(node('h2','Services'),button('Add service',()=>chooseType()),button('Manage spots',()=>spots()),button('Edit business details',()=>business()));root.append(header,message);
-    if(!state.services.length){const empty=node('section',undefined,'ws-empty');empty.append(node('h2','Add your first service'),node('p','Create a single adventure or combine activities into a package. You can do this later.'),button('Single Adventure',()=>edit(null,'single')),button('Adventure Package',()=>edit(null,'package')),button('Skip for now',()=>{location.hash='#ai/overview';}));root.append(empty);}
+    root.replaceChildren();
+    const header=node('div',undefined,'ws-toolbar ws-header');
+    header.append(node('h2','Services'));
+    if(state.services.length)header.append(button('Add service',chooseType));
+    const settings=node('details',undefined,'ws-options');
+    settings.append(node('summary','Business options'),button('Manage spots',spots),button('Edit business details',business));
+    header.append(settings);
+    root.append(header,message);
+    if(!state.services.length){
+      const empty=node('section',undefined,'ws-empty');
+      empty.append(node('h3','Add your first service'),node('p','List a single adventure or combine activities into a package.'),button('Add service',chooseType));
+      root.append(empty);
+      return;
+    }
     const filters=node('div',undefined,'ws-toolbar');const search=input(filters,'search','Search by title');const spot=input(filters,'spot','Spot','text','',[['','All spots'],...state.spots.map(s=>[s.id,s.details.name])]);const status=input(filters,'status','Status','text','',[['','All statuses'],...['draft','pending_review','published','paused','rejected'].map(s=>[s,s.replace('_',' ')])]);
     const types=node('div',undefined,'ws-type-tabs');
     const singles=button('Single Adventures',()=>{view='single';draw();});
     const packages=button('Packages',()=>{view='package';draw();});
     types.append(singles,packages);filters.append(types);root.append(filters);const cards=node('div',undefined,'ws-grid');root.append(cards);
     function draw(){singles.setAttribute('aria-pressed',String(view==='single'));packages.setAttribute('aria-pressed',String(view==='package'));cards.replaceChildren();const rows=state.services.filter(s=>s.type===view&&(!status.value||status.value===s.status)&&s.details.title?.toLowerCase().includes(search.value.toLowerCase())&&(!spot.value||s.details.spot_id===spot.value||s.details.items?.some(i=>i.spot_id===spot.value)));
-      cards.append(node('h3',view==='single'?'Single Adventures':'Packages'));
-      for(const s of rows){const d=s.details,c=node('article',undefined,'ws-card');if(d.photos?.[0]){const im=node('img');im.src=d.photos[0];im.alt=d.title||'Service photo';c.append(im);}else{c.append(node('div',s.type==='single'?'Single adventure · No photo yet':'Adventure package · No photo yet','ws-placeholder'));}const badge=node('span',s.status.replaceAll('_',' '),'ws-status');badge.dataset.status=s.status;c.append(badge);c.append(node('h3',d.title||'Untitled draft'),node('p',s.type==='single'?spotName(d.spot_id):[...new Set((d.items||[]).map(i=>spotName(i.spot_id)))].join(', ')),node('p',new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(s.type==='single'?(d.variants?.length?Math.min(...d.variants.map(v=>v.price||0)):0):d.price||0),'ws-price'),node('small','Updated '+new Date(s.updated).toLocaleString()));const actions=node('div',undefined,'ws-toolbar');actions.append(button('View',()=>preview(d,s.type)),button('Edit',()=>edit(s)),button('Duplicate',async()=>{await api('workspace-service-duplicate',{id:s.id});await reload();}),button(s.status==='published'?'Pause':'Activate',async()=>{await api('workspace-service-status',{id:s.id,status:s.status==='published'?'paused':'published'});await reload();}),button('Delete',async()=>{if(confirm('Delete “'+(d.title||'Untitled draft')+'”? It will be removed from the storefront. Existing bookings are preserved.')){await api('workspace-service-delete',{id:s.id});await reload();}}));c.append(actions);cards.append(c);}if(!rows.length){const empty=node('div',undefined,'ws-empty');empty.append(node('p',state.services.length?'No services match your filters.':'Your services will appear here once you save a draft or publish.'),button('Clear filters',()=>{search.value='';spot.value='';status.value='';draw();}));cards.append(empty);}}
+
+      for(const s of rows){const d=s.details,c=node('article',undefined,'ws-card');if(d.photos?.[0]){const im=node('img');im.src=d.photos[0];im.alt=d.title||'Service photo';c.append(im);}else{c.append(node('div',s.type==='single'?'Single adventure · No photo yet':'Adventure package · No photo yet','ws-placeholder'));}const badge=node('span',s.status.replaceAll('_',' '),'ws-status');badge.dataset.status=s.status;c.append(badge);c.append(node('h3',d.title||'Untitled draft'),node('p',s.type==='single'?spotName(d.spot_id):[...new Set((d.items||[]).map(i=>spotName(i.spot_id)))].join(', ')),node('p',new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(d.price??(d.variants?.length?Math.min(...d.variants.map(v=>v.price||0)):0)),'ws-price'),node('small','Updated '+new Date(s.updated).toLocaleString()));const actions=node('div',undefined,'ws-toolbar');actions.append(button('View',()=>preview(d,s.type)),button('Edit',()=>edit(s)),button('Duplicate',async()=>{await api('workspace-service-duplicate',{id:s.id});await reload();}),button(s.status==='published'?'Pause':'Activate',async()=>{await api('workspace-service-status',{id:s.id,status:s.status==='published'?'paused':'published'});await reload();}),button('Delete',async()=>{if(confirm('Delete “'+(d.title||'Untitled draft')+'”? It will be removed from the storefront. Existing bookings are preserved.')){await api('workspace-service-delete',{id:s.id});await reload();}}));const more=node('details',undefined,'ws-options');more.append(node('summary','More actions'),...Array.from(actions.children).slice(2));actions.append(more);c.append(actions);cards.append(c);}if(!rows.length){const empty=node('div',undefined,'ws-empty');empty.append(node('p',state.services.length?'No services match your filters.':'Your services will appear here once you save a draft or publish.'),button('Clear filters',()=>{search.value='';spot.value='';status.value='';draw();}));cards.append(empty);}}
     search.oninput=draw;spot.onchange=draw;status.onchange=draw;draw();
   }
   function chooseType(){dirty=false;open('Add service');modal.append(button('Single Adventure',()=>edit(null,'single')),button('Adventure Package',()=>edit(null,'package')));}
@@ -54,45 +65,64 @@
   async function upload(file,kind){if(file.size>8*1024*1024)throw Error('Files must be under 8 MB.');const content=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(file);});return api('workspace-upload',{kind,name:file.name,mime:file.type,content});}
   function business(values=state.profile,unsaved=false){dirty=unsaved;open('Business details');const f=node('form',undefined,'ws-form');f.onsubmit=e=>e.preventDefault();for(const [k,l] of [['business_name','Business name'],['legal_name','Legal name'],['contact_person','Contact person'],['phone','Phone'],['email','Email'],['address','Business address'],['gst','GST (if applicable)'],['pan','PAN (if applicable)']])input(f,k,l,k==='email'?'email':k==='phone'?'tel':'text',values[k]);f.append(button('Save business',async()=>{await api('workspace-profile',{details:Object.fromEntries(new FormData(f))});await reload();dirty=false;modal.close();}));modal.append(f,node('h3','Registration, licence, insurance and safety documents'));
     const files=input(modal,'documents','Upload private documents (PDF, JPG, PNG; 8 MB each)','file');files.multiple=true;files.accept='application/pdf,image/jpeg,image/png';modal.append(button('Upload documents',async()=>{if(!files.files.length)throw Error('Select documents to upload.');const values=Object.fromEntries(new FormData(f)),unsaved=dirty;for(const file of files.files)await upload(file,'document');await reload();business(values,unsaved);}));for(const doc of state.documents)modal.append(button(doc.name,async()=>{const r=await window.aidexFetch('/api/document/'+doc.id);if(!r.ok)throw Error('Document unavailable.');const u=URL.createObjectURL(await r.blob());const a=node('a');a.href=u;a.download=doc.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);}));}
-  let draft={}, form;
-  const singleSteps=['Basics','Media','Description','Pricing','Inclusions','Eligibility','Availability','Policies','Review'];
-  function steps(){const s=[...singleSteps];if(serviceType==='package')s.splice(4,0,'Package items');return s;}
-  function edit(s,type){dirty=false;current=s;serviceType=s?.type||type;draft=structuredClone(s?.details||{title:'',category:'',variants:[],items:[],photos:[]});step=0;editor();}
-  function read(){if(!form)return;for(const el of form.querySelectorAll('[data-field]')){const key=el.dataset.field;draft[key]=el.type==='checkbox'?el.checked:el.type==='number'?(el.value===''?null:Number(el.value)):el.dataset.list==='true'?el.value.split('\n').map(x=>x.trim()).filter(Boolean):el.value;}
-    if(form.querySelector('[data-days]'))draft.operating_days=[...form.querySelectorAll('[data-days]:checked')].map(e=>Number(e.value));
-    for(const kind of ['variants','items'])if(form.querySelector('[data-rows="'+kind+'"]'))draft[kind]=[...form.querySelectorAll('[data-row="'+kind+'"]')].map(row=>Object.fromEntries([...row.querySelectorAll('[name]')].map(f=>[f.name,f.type==='number'?(f.value===''?null:Number(f.value)):f.value])));
-  }
-  function field(key,label,type='text',choices=null,list=false){const el=input(form,key,label,type,list?(draft[key]||[]).join('\n'):draft[key],choices);el.dataset.field=key;if(list)el.dataset.list='true';return el;}
-  function ranges(parent,item){for(const [k,l] of [['age_min','Minimum age'],['age_max','Maximum age'],['weight_min','Minimum weight (kg)'],['weight_max','Maximum weight (kg)']])input(parent,k,l,'number',item[k]);}
-  function rows(kind){const box=node('div',undefined,'ws-rows');box.dataset.rows=kind;form.append(box);const arr=draft[kind]||[];for(const [index,item] of arr.entries()){const row=node('fieldset',undefined,'ws-form');row.dataset.row=kind;row.append(node('legend',(kind==='items'?'Activity ':'Variant ')+(index+1)));input(row,'name',kind==='items'?'Activity name':'Variant name','text',item.name);
-      if(kind==='variants')input(row,'price','Price (INR)','number',item.price);
-      else{const linked=input(row,'linked_service_id','Link an existing single adventure (optional)','text',item.linked_service_id,[['','Enter directly'],...state.services.filter(s=>s.type==='single').map(s=>[s.id,s.details.title||'Untitled'])]);linked.onchange=()=>{read();const s=state.services.find(s=>s.id===linked.value);if(s){const v=s.details.variants?.[0]||{};draft.items[index]={...draft.items[index],name:s.details.title,spot_id:s.details.spot_id,variant:v.name||'',duration:s.details.duration_min,age_min:v.age_min,age_max:v.age_max,weight_min:v.weight_min,weight_max:v.weight_max};}editor();};input(row,'spot_id','Spot','text',item.spot_id,[['','Choose a spot'],...state.spots.map(s=>[s.id,s.details.name])]);input(row,'variant','Variant (optional)','text',item.variant);input(row,'duration','Duration (minutes)','number',item.duration);}
-      ranges(row,item);row.append(button('Remove',()=>{read();draft[kind].splice(index,1);dirty=true;editor();}));if(kind==='items'&&index)row.append(button('Move up',()=>{read();[draft.items[index-1],draft.items[index]]=[draft.items[index],draft.items[index-1]];dirty=true;editor();}));box.append(row);}
-    form.append(button(kind==='items'?'Add package activity':'Add variant',()=>{read();draft[kind]||=[];draft[kind].push({});dirty=true;editor();}));}
-  function editor(){open((current?'Edit ':'Add ')+(serviceType==='single'?'Single Adventure':'Adventure Package'));modal.append(node('p','Step '+(step+1)+' of '+steps().length+' · '+(current?.details.title||draft.title||'New service'),'ws-progress'));const nav=node('div',undefined,'ws-steps');steps().forEach((name,i)=>{const b=button(name,()=>{read();step=i;editor();});if(i===step)b.setAttribute('aria-current','step');nav.append(b);});modal.append(nav);form=node('form',undefined,'ws-form');form.onsubmit=e=>e.preventDefault();modal.append(form);const name=steps()[step];form.append(node('h3',name));
-    if(name==='Basics'){field('title','Title');field('category','Category','text',[['','Choose category'],...categories.map(c=>[c,c])]);if(serviceType==='single')field('spot_id','Adventure spot','text',[['','Choose spot'],...state.spots.map(s=>[s.id,s.details.name])]);form.append(node('p','Manage spots from Workspace before assigning them to services.'));}
-    if(name==='Media'){field('photos','Photo links (one per line)','textarea',null,true);const files=input(form,'photo_files','Upload photos (JPG, PNG, WebP; 8 MB each)','file');files.multiple=true;files.accept='image/jpeg,image/png,image/webp';form.append(button('Upload selected photos',async()=>{read();if(!files.files.length)throw Error('Select photos to upload.');for(const f of files.files){const r=await upload(f,'media');draft.photos||=[];draft.photos.push(r.url);}editor();}));field('video','Video link');const video=input(form,'video_file','Upload video (MP4 or WebM; 8 MB)','file');video.accept='video/mp4,video/webm';form.append(button('Upload video',async()=>{read();if(!video.files[0])throw Error('Select a video.');draft.video=(await upload(video.files[0],'media')).url;editor();}));}
-    if(name==='Description'){field('about','About','textarea');field('highlights','Highlights (one per line)','textarea',null,true);field('duration_min','Minimum duration (minutes)','number');field('duration_max','Maximum duration (minutes)','number');}
-    if(name==='Pricing'){if(serviceType==='single')rows('variants');else field('price','Package price (INR)','number');field('taxes','Tax percentage','number');field('advance_percent','Advance payment percentage','number');form.append(node('p','Prices and advance terms are published information. This app does not collect payments.'));}
-    if(name==='Package items'){form.append(node('p','Add at least two activities. Eligibility limits are recorded separately for every activity. Linking copies the selected single adventure’s first variant; review and adjust the item.'));rows('items');}
-    if(name==='Inclusions'){field('inclusions','Inclusions (one per line)','textarea',null,true);field('exclusions','Exclusions (one per line)','textarea',null,true);field('offer_text','Offer text','textarea');field('offer_expiry','Offer expiry','date');}
-    if(name==='Eligibility'){form.append(node('p',serviceType==='single'?'Age and weight limits are set per variant in Pricing.':'Age and weight limits are set per activity in Package items.'));field('medical','Medical restrictions (write None if none)','textarea');field('participant_rules','Participant rules','textarea');field('waiver_required','Waiver required','checkbox');}
-    if(name==='Availability'){const days=node('div',undefined,'ws-toolbar');['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].forEach((day,i)=>{const f=input(days,'day',day,'checkbox',(draft.operating_days||[]).includes(i));f.value=i;f.dataset.days='true';});form.append(days);field('times','Time slots (HH:MM, one per line; India time)','textarea',null,true);field('capacity','Capacity per slot','number');field('blackouts','Blackout dates (YYYY-MM-DD, one per line)','textarea',null,true);field('cutoff_hours','Booking cutoff (hours)','number');}
-    if(name==='Policies'){field('free_cancel_hours','Free cancellation window (hours)','number');field('late_refund','Late cancellation refund (%)','number');field('no_show_refund','No-show refund (%)','number');field('weather_policy','Weather rescheduling policy','textarea');}
-    if(name==='Review'){form.append(node('p','Submit publishes immediately: no admin review is configured. Save draft keeps the service off the storefront. New services accept enquiries; automatic booking confirmation is not enabled for variant/package eligibility.'));previewBody(form,draft,serviceType);}
-    const status=node('p','','form-status');status.setAttribute('role','alert');status.tabIndex=-1;form.append(status);const controls=node('div',undefined,'ws-toolbar ws-footer');if(step)controls.append(button('Back',()=>{read();step--;editor();}));if(step<steps().length-1)controls.append(button('Next',()=>{read();step++;editor();}));
-    async function save(submit){status.textContent='';read();
-      if(!submit&&current?.status==='published'&&!confirm('Save as draft and hide this published service? Cancel to keep editing, then Submit to keep it published.'))return;
-      if(submit){
-        const needed=[['title','Basics','Enter a service title.'],['category','Basics','Choose an activity category.'],['about','Description','Describe the experience.']];
-        if(serviceType==='single')needed.push(['spot_id','Basics','Choose an adventure spot.']);
-        const missing=needed.find(([key])=>!draft[key]?.trim());
-        if(missing){step=steps().indexOf(missing[1]);editor();const f=form.querySelector('[name="'+missing[0]+'"]');f?.setAttribute('aria-invalid','true');const error=node('p',missing[2],'ws-error');error.setAttribute('role','alert');f?.parentElement.append(error);f?.focus();return;}
+  function edit(service,kind){
+    dirty=false;
+    const type=service?.type||kind;
+    const details=service?.details||{};
+    const title=type==='single'?'Single Adventure':'Adventure Package';
+    open((service?'Edit ':'Add ')+title);
+    const form=node('form',undefined,'ws-form');
+    form.onsubmit=e=>e.preventDefault();
+    modal.append(form);
+    const name=input(form,'title','Name','text',details.title);
+    name.maxLength=100;
+    const rates=(details.variants||[]).map(v=>v.price).filter(v=>v!=null);
+    const price=input(form,'price','Price per guest (₹)','number',details.price??(rates.length?Math.min(...rates):''));
+    price.step='0.01';
+    const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+    const schedule=[(details.operating_days||[]).map(i=>days[i]).join(', '),(details.times||[]).join(', ')].filter(Boolean).join(' at ');
+    const availability=input(form,'availability','Availability','text',details.availability??schedule);
+    availability.placeholder='e.g. Saturdays at 9 am, by reservation';
+    const policy=input(form,'policy','Policy','textarea',details.policy);
+    policy.placeholder='e.g. Changes allowed until 24 hours before departure';
+    const photos=[...(details.photos||[])];
+    const gallery=node('div',undefined,'ws-gallery');
+    form.append(gallery);
+    function drawPhotos(){
+      gallery.replaceChildren();
+      photos.forEach((url,index)=>{
+        const img=node('img');img.src=url;img.alt='Listing photo '+(index+1);img.width=80;
+        const tile=node('div');gallery.append(tile);tile.append(img,button('Remove photo '+(index+1),()=>{photos.splice(index,1);dirty=true;drawPhotos();}));
+      });
+    }
+    drawPhotos();
+    const files=input(form,'image_pack','Image pack (optional · JPG, PNG, WebP · 8 MB per photo)','file');
+    files.multiple=true;files.accept='image/jpeg,image/png,image/webp';
+    const uploaded=new Map();
+    for(const field of [name,price,availability,policy])field.required=true;
+    availability.maxLength=500;policy.maxLength=2000;
+    async function save(publish){
+      if(publish&&!form.reportValidity())return;
+      if(!publish && service?.status==='published'&&!confirm('Save as draft and hide this listing from customers?'))return;
+      const selected=[...files.files];
+      if(photos.length+selected.length>60)throw Error('Choose at most 60 photos per listing.');
+      const images=[...photos];
+      for(const file of selected){
+        if(!uploaded.has(file))uploaded.set(file,(await upload(file,'media')).url);
+        images.push(uploaded.get(file));
       }
-      try{await api('workspace-service-save',{id:current?.id,type:serviceType,details:draft,submit});dirty=false;modal.close();await reload();message.className='ws-success';message.textContent=submit?'Service published.':'Draft saved.';}catch(e){status.textContent=e.message;status.focus();}}
-    controls.append(button('Save draft',()=>save(false)));if(name==='Review')controls.append(button('Submit',()=>save(true)));form.append(controls);
+      await api('workspace-simple-save',{id:service?.id,type,submit:publish,details:{
+        photos:images,title:name.value.trim(),price:price.value===''?null:Number(price.value),
+        availability:availability.value.trim(),policy:policy.value.trim()
+      }});
+      dirty=false;view=type;modal.close();await reload();
+      message.textContent=publish?'Service published.':'Draft saved.';
+    }
+    const actions=node('div',undefined,'ws-toolbar ws-footer');
+    actions.append(button('Save draft',()=>save(false)),button('Publish listing',()=>save(true)));
+    form.append(actions);name.focus();
   }
-  function previewBody(parent,d,type){parent.append(node('h3',d.title||'Untitled'));for(const src of d.photos||[]){const img=node('img');img.src=src;img.alt=d.title||'Service photo';img.className='ws-preview';parent.append(img);}for(const [key,value] of Object.entries(d)){if(key==='photos'||key==='legacy')continue;const section=node('section');section.append(node('strong',key.replaceAll('_',' ')),node('p',Array.isArray(value)?value.map(x=>typeof x==='object'?Object.entries(x).map(([k,v])=>k.replaceAll('_',' ')+': '+v).join(' · '):String(x)).join('\n'):String(value??'')));parent.append(section);}}
+  function previewBody(parent,d,type){parent.append(node('h3',d.title||'Untitled'));for(const src of d.photos||[]){const img=node('img');img.src=src;img.alt=d.title||'Service photo';img.className='ws-preview';parent.append(img);}for(const [key,value] of Object.entries(d)){if(key==='photos'||key==='legacy'||key==='simple_listing')continue;const section=node('section');section.append(node('strong',key.replaceAll('_',' ')),node('p',Array.isArray(value)?value.map(x=>typeof x==='object'?Object.entries(x).map(([k,v])=>k.replaceAll('_',' ')+': '+v).join(' · '):String(x)).join('\n'):String(value??'')));parent.append(section);}}
   function preview(d,type){dirty=false;open('Service preview');previewBody(modal,d,type);}
   try{const r=await window.aidexFetch('/api/workspace');const w=await r.json();if(!r.ok||!w.vendor)return;vendor=w.vendor;await reload();}catch(e){root.append(node('p',e.message),button('Retry',()=>reload()));}
 })();

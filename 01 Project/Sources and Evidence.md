@@ -41,3 +41,7 @@ Wikimedia Commons photographs are used as illustrations for fictional activities
 
 - Hot Air Balloon uses a cropped [photograph by Adrian Pingstone](https://commons.wikimedia.org/wiki/File:Hotair.balloon.2.750pix.jpg), released into the public domain.
 - Zipline uses a cropped [U.S. Army photograph by Cpl. Han-byeol Kim](https://commons.wikimedia.org/wiki/File:Relieving_stress_and_anxiety_outdoors_130607-A-WG463-092.jpg), public domain in the United States.
+
+## Mock vendor onboarding · 6 December 2026
+
+**Concept.** The [supplied JSON](../05%20Sources/Mock%20vendor%20onboarding%202026-12-06.json) provides three fictional business profiles, their review statuses and four activities. Each demo workspace adds two operating areas at the supplied business address. These areas and their names are illustrative.

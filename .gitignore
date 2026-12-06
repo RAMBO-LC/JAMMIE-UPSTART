@@ -27,3 +27,5 @@ app/.demo.sqlite3*
 
 # Vendor accounts, private documents and local backups
 app/*.sqlite3*
+
+/00 Dashboard/Vendor Demo Logins.md

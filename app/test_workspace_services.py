@@ -90,7 +90,7 @@ class WorkspaceTests(unittest.TestCase):
         slot=self.db.execute("SELECT id FROM slots WHERE product='raft' LIMIT 1").fetchone()[0]
         server.change(self.db,dict(action='book',reference='booking-1',slot=slot,guests=1,age=30),'traveller')
         before=self.db.execute("SELECT details FROM booking_snapshots WHERE booking='booking-1'").fetchone()[0]
-        self.db.execute("INSERT INTO activity_rules VALUES('raft',21,'Changed')")
+        self.db.execute("INSERT INTO activity_rules(product,age,meeting) VALUES('raft',21,'Changed')")
         self.assertEqual(self.db.execute("SELECT details FROM booking_snapshots WHERE booking='booking-1'").fetchone()[0],before)
 
 if __name__=='__main__':unittest.main()
