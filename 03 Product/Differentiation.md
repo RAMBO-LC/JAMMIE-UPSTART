@@ -27,6 +27,9 @@ The operator can see what the customer has been told, what evidence supports it,
 ## UI first slice
 The working demo connects Encore Guide's saved vendor conversations, inventory checks and customer preferences with owned operator follow-ups in AI Desk. A per-promise record with its source, check time and stale status is a proposed addition. The team will use the operator interviews to decide which promises are worth tracking this way. [[Product Plan|Current build and release dependencies]]
 
+## Second wedge: maintenance and vacancy (concept)
+When a raft or harness goes out of service on a full day, operators today phone each group one by one. Encore shrinks the affected departures, drafts where each displaced group should go (later round, extra round, next day with room, or refund) and, once the operator approves, moves the bookings, messages travellers and starts refunds. This is the team's own addition and fits the ledger idea: each changed promise gets a recorded reason, a message and an owner. Implemented locally; see [[Product Plan|Product plan]]. **Hypothesis:** ask operators how often equipment downtime breaks a full day and which option they reach for first.
+
 ## Validation questions
 - Do operators currently lose track of what staff promised across calls and chats?
 - Which changes most often make a previous answer unsafe or wrong?

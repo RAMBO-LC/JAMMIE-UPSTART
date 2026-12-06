@@ -60,6 +60,16 @@ Dashboard UX now separates cards and controls, collapses navigation on phones, p
 
 Next engineering work: diagnose current chat replies; verify fresh vendor logout/login and onboarding on physical phones; generate dated departures from recurring availability; complete variant/package eligibility-aware checkout. New services currently publish for discovery and enquiries, with automatic booking confirmation blocked.
 
+## Chat booking, win-back and maintenance · 6 December 2026
+
+**Implemented locally; push pending GitHub app access.** Details and settings are in the [app README](../app/README.md#chat-booking-with-payment).
+
+- **Chat booking with payment.** The assistant collects group size, youngest age and weights where needed, offers only departures that fit, holds the seats, and sends a payment link only after an explicit YES. A booking exists only after the gateway reports payment, after a fresh seat check. If the departure filled up meanwhile, the operator gets a refund-or-rebook callback. Expired holds free their seats and cancel their unpaid links.
+- **WhatsApp win-back.** Opted-in travellers who had an unhelpful chat get up to three single-use discount offers over about a week, by approved template, with quiet hours and STOP handling. The operator sees each sequence and coupon.
+- **Maintenance and vacancy (concept, the team's own addition).** When equipment breaks, the operator reports how many units are down and for how long. Each affected departure keeps (units − down) ÷ units of its seats. Unpaid holds give way first, then the latest bookings are bumped as whole groups. The suggested plan tries a later round the same day, then an extra round the operator can run, then the next day with room, then a refund. Same-day options are allocated before next-day seats, so next-day room counts that day's own outage and groups already carried over. The operator reviews and approves the plan before any booking moves, message goes out or refund starts. Travellers get a WhatsApp update and a My trips update. Refunds go through Razorpay with an idempotency key where the traveller paid there; otherwise the operator gets a manual-refund callback.
+
+**Validation.** On 6 December the three features were exercised end to end on a fresh local server and the maintenance card in a browser. All 61 existing backend tests passed. Two bugs found during testing were fixed: the WhatsApp reply worker crashed on its first queued message, and “book” after a paid chat booking did not start a new booking. Live Razorpay and WhatsApp template delivery still need provider setup and test-mode acceptance. Operators have not yet confirmed the maintenance plan order.
+
 ## Operator dashboard scope
 
 The sidebar has two modules. **AI desk** includes the approved answer library, unanswered queue, callback alerts, and question directory. Callbacks and Query management use the full content area. Departure inventory is available through **Seat management**. **Seat management** shows booked and vacant seats by date for Ganga Whitewater Rafting, the legacy primary experience in the seat dashboard. Workspace manages multiple services. The storefront retains its larger demo catalogue. It supports capacity edits and departure cancellation.

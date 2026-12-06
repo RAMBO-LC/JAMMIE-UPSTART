@@ -4,6 +4,8 @@
 
 ## Deliverables from supplied brief
 - [x] Local demo of the assistant, memory, and operator screen.
+- [x] Local demo of chat booking with payment, WhatsApp win-back and the maintenance and vacancy module (6 December).
+- [ ] Decide whether the hosted Vercel demo needs the full server for these features, or present them from the local server.
 - [ ] Demo handles a question nobody planned for; show safe refusal/escalation.
 - [ ] Business case answers customer, AI/human boundary, pricing, first 20 operators, and risk controls.
 - [ ] Evidence from at least two booking-based small-business interviews.
