@@ -64,7 +64,7 @@ function detailLink(p,large=false){
   return '<a class="card" href="'+detailUrl(p.id)+'"><div class="photo">'+photo(p.image)+'</div><div class="meta">'+escape(p.city)+' · '+escape(p.duration)+'</div><h3>'+escape(p.name)+'</h3><p class="sub">'+escape(db.vendors[p.vendor])+'</p><span class="price">'+money(p.price)+' <small>/ guest</small></span></a>';
 }
 const faq=[
- ['How do I book an experience?','Choose an activity, date and departure. Enter the group size and youngest guest’s age to check the operator’s rules, then confirm your demo booking.'],
+ ['How do I book an experience?','Choose an activity, date and departure. Enter the group size and youngest guest’s age to check the operator’s rules, then confirm your demo booking. In a vendor chat you can also say “book” to hold seats and pay by link.'],
  ['Where can I see my booking and cost breakdown?','Open My trips for the departure, booking reference and itemised demo bill. All prices and reservations here are fictional.'],
  ['What happens if the operator is busy?','The booking desk can check the published rules and remaining seats. If a person needs to decide, the desk sends your question to the experience operator. Follow its status and read the reply in My trips.'],
  ['What happens if my departure is cancelled?','My trips marks the booking as cancelled and opens a follow-up with the operator. You can also browse the remaining departures.']
@@ -381,7 +381,7 @@ function drawChat(){
   }
   drawSavedQuestions();
   const log=$('#messages');
-  log.innerHTML=history.map((m,i)=>'<div class="bubble '+(m.who==='me'?'me':'')+(m.who!=='me' && i===history.length-1 && !typingActive?' bubble-enter':'')+'">'+(m.who==='me'?'':'<small>'+escape(m.sender||'Booking desk')+'</small><br>')+escape(m.text)+(m.link&&/^#(trips|explore|experience)(\?|$)/.test(m.link.href)?'<a class="chat-link" href="'+escape(m.link.href)+'">'+escape(m.link.label)+' →</a>':'')+'</div>').join('');
+  log.innerHTML=history.map((m,i)=>'<div class="bubble '+(m.who==='me'?'me':'')+(m.who!=='me' && i===history.length-1 && !typingActive?' bubble-enter':'')+'">'+(m.who==='me'?'':'<small>'+escape(m.sender||'Booking desk')+'</small><br>')+escape(m.text)+(m.link&&/^#(trips|explore|experience)(\?|$)/.test(m.link.href)?'<a class="chat-link" href="'+escape(m.link.href)+'">'+escape(m.link.label)+' →</a>':m.link&&PAY_LINK.test(m.link.href)?'<a class="chat-link" href="'+escape(m.link.href)+'" target="_blank" rel="noopener noreferrer">'+escape(m.link.label)+' →</a>':'')+'</div>').join('');
   history.forEach((message,index)=>{
     const clip=Number.isInteger(message.meme) && filmReactions[message.meme-memeCaptions.length];
     if(message.who==='desk' && clip) drawFilmReaction(log.children[index],clip,!message.pairedReaction);
@@ -462,6 +462,21 @@ async function openChat(pageState){
   }
   $('#messages').scrollTop=$('#messages').scrollHeight;
 }
+const bookingActive={};
+const PAY_LINK=/^(https?:\/\/[^\s"<>]+\/pay\/H[0-9a-f]{15}\?t=[A-Za-z0-9_-]+|https:\/\/(?:rzp\.io|razorpay\.me|[a-z]+\.razorpay\.com)\/[A-Za-z0-9_\/-]+)$/;
+async function watchHold(hold,vendor){
+  for(let i=0;i<720;i++){
+    await new Promise(r=>setTimeout(r,5000));
+    let s;try{s=await action({action:'chat-booking-status',hold});}catch{continue;}
+    if(['held','linking','awaiting_payment'].includes(s.status))continue;
+    bookingActive[vendor]=false;
+    if(activeVendor!==vendor)return;
+    if(s.message)say(s.message,'desk',s.status==='paid'?{href:'#trips',label:'View booking & bill'}:null);
+    else if(s.status==='expired')say('The seat hold expired before payment, so the seats were released and nothing was charged. Say “book” to start again.');
+    db=await fetchState();if(['trips','experience'].includes(route()))render();
+    return;
+  }
+}
 function isSeatEnquiry(query) {
   return /\b(?:seats?|slots?|tickets?|departures?|availability|sold out|extra bookings?)\b/.test(query) ||
     /\b(?:space|room|spots?)\s+(?:for|left|available)\b/.test(query);
@@ -515,8 +530,16 @@ async function chatAnswer(raw){
       const saved=await action({action:'vendor-preference',vendor:activeVendor,...update});
       await finish(()=>say(saved.preference?'Your preference for '+db.vendors[activeVendor]+': '+saved.preference:'You have no saved preference with this operator.'));return 'contact';
     }
-    if(p && /^(book|book this(?: experience)?|book it|reserve|i want to book)$/.test(query)){
-      await finish(()=>say('Review the group and departure, then explicitly confirm on the booking form.','desk',{href:detailUrl(p.id),label:'Review booking'}));return 'contact';
+    if(p || bookingActive[activeVendor]){
+      let booking=null;
+      try{booking=await action({action:'chat-booking',vendor:activeVendor,product:p?.id||'',text});}
+      catch(err){await finish(()=>say(err.message));return 'contact';}
+      bookingActive[activeVendor]=booking.active;
+      if(booking.handled){
+        await finish(()=>say(booking.reply,'desk',booking.link?{href:booking.link,label:'Pay securely'}:null));
+        if(booking.link && booking.hold)watchHold(booking.hold,activeVendor);
+        return 'contact';
+      }
     }
     await askVendor(text,p,false,startedAt);return;
   }

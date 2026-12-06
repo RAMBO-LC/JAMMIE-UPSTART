@@ -21,6 +21,7 @@ import operator_access
 import workspace_services
 import threading
 import winback
+import chat_booking
 
 ROOT = Path(__file__).resolve().parent
 
@@ -72,7 +73,7 @@ if MODE == "firebase":
     firebase_admin.initialize_app(options={"projectId": project})
     AUTH_CONFIG.update(firebase=web_config, emulator=emulator)
 
-PUBLIC_ACTIONS = {"winback-optin","winback-status","winback-feedback","winback-coupon","clear-chat-memory","thread-message","thread-history","vendor-preference","encore-discover","book","memory","question","vendor-answer","vendor-turn"}
+PUBLIC_ACTIONS = {"chat-booking","chat-booking-status","winback-optin","winback-status","winback-feedback","winback-coupon","clear-chat-memory","thread-message","thread-history","vendor-preference","encore-discover","book","memory","question","vendor-answer","vendor-turn"}
 
 CATALOG = json.loads((ROOT / "catalog.json").read_text())
 PRODUCT = {p["id"]: p for p in CATALOG}
@@ -150,6 +151,7 @@ def initialize():
         vendor_desk.initialize(db)
         workspace_services.initialize(db)
         winback.initialize(db)
+        chat_booking.initialize(db)
         for p in CATALOG:
             for offset in range(4):
                 day = str(date.today() + timedelta(days=offset + 1))
@@ -174,9 +176,11 @@ def catalogue(db, vendor=None, include_hidden=True):
 
 def inventory(db):
     return [dict(r) for r in db.execute("""
-        SELECT s.*, capacity-COALESCE(SUM(CASE WHEN b.status='Confirmed' THEN b.guests ELSE 0 END),0) AS remaining
+        SELECT s.*, capacity-COALESCE(SUM(CASE WHEN b.status='Confirmed' THEN b.guests ELSE 0 END),0)
+            -COALESCE((SELECT SUM(h.guests) FROM booking_holds h WHERE h.slot=s.id
+                       AND h.status IN ('held','linking','awaiting_payment') AND h.expires_at>?),0) AS remaining
         FROM slots s LEFT JOIN bookings b ON b.slot=s.id WHERE s.day>=?
-        GROUP BY s.id ORDER BY s.day,s.time,s.product""", (str(date.today()),))]
+        GROUP BY s.id ORDER BY s.day,s.time,s.product""", (time.time(), str(date.today())))]
 
 
 def snapshot(db, visitor, desk):
@@ -192,6 +196,51 @@ def clean(value, limit=500):
     return value.strip()
 
 
+def booking_check(db, visitor, slot_id, size, age, weights):
+    """Rules every booking path shares: seats, sales state, operator holds, age and weight."""
+    if type(size) is not int or not 1 <= size <= 30 or type(age) is not int or not 1 <= age <= 110:
+        raise ValueError("Enter the group size and the youngest guest’s age.")
+    slot = next((s for s in inventory(db) if s["id"] == slot_id), None)
+    if not slot or slot["cancelled"] or slot["paused"] or slot["remaining"] < size:
+        raise ValueError("This slot cannot fit your group. Please select another departure.")
+    held = db.execute("SELECT 1 FROM tickets WHERE visitor=? AND product=? AND hold=1", (visitor,slot["product"])).fetchone()
+    if held:
+        raise ValueError("The operator must clear your pending booking check for this experience.")
+    p = catalogue(db)[slot["product"]]
+    if p.get('status','published')!='published' or p.get('deleted'):
+        raise ValueError('This service is not currently available.')
+    if p.get('service_details') and not p['service_details'].get('legacy'):
+        raise ValueError('Ask this vendor to review variant eligibility and package terms before booking. Online confirmation for these services is not enabled yet.')
+    if "weight_range" in p:
+        low,high=p["weight_range"]
+        if not isinstance(weights,list) or len(weights)!=size or any(type(w) not in (int,float) or not low<=w<=high for w in weights):
+            raise ValueError(f"Enter each guest’s weight within the mock range of {low}–{high} kg.")
+    if age < p["age"]:
+        raise ValueError(f"The minimum guest age for this demo experience is {p['age']}.")
+    return slot, p
+
+
+def record_booking(db, ref, visitor, slot, p, size, age, coupon_code=None):
+    total = size*p["price"]
+    discount, coupon = winback.redeem(db, visitor, coupon_code, ref, total) if coupon_code else (0, None)
+    db.execute("INSERT INTO bookings(id,visitor,slot,guests,age,total,status,discount,coupon) VALUES(?,?,?,?,?,?,?,?,?)",
+               (ref, visitor, slot["id"], size, age, total, "Confirmed", discount, coupon))
+    db.execute('INSERT INTO booking_snapshots VALUES(?,?)', (ref,json.dumps(dict(product=p,total=total,guests=size,discount=discount,coupon=coupon))))
+    winback.booked(db, visitor)
+
+
+def operator_ticket(db, visitor, product, question, context):
+    db.execute("INSERT INTO tickets(id,visitor,product,question,context) VALUES(?,?,?,?,?)",
+               (str(uuid.uuid4()), visitor, product, question[:500], context[:400]))
+    assign_latest_ticket(db, vendor_desk.owner(product, db))
+
+
+chat_booking.configure(inventory=inventory, catalogue=lambda db: catalogue(db),
+                       check=booking_check,
+                       record_booking=lambda db, ref, visitor, slot, p, guests, age: record_booking(db, ref, visitor, slot, p, guests, age),
+                       ticket=operator_ticket)
+
+
 def change(db, data, visitor):
     action = data.get("action")
     product = data.get("product", "")
@@ -202,35 +251,11 @@ def change(db, data, visitor):
         existing = db.execute("SELECT * FROM bookings WHERE id=? AND visitor=?", (ref,visitor)).fetchone()
         if existing:
             return
-        slot = next((s for s in inventory(db) if s["id"] == data.get("slot")), None)
         size, age = data.get("guests"), data.get("age")
-        if type(size) is not int or not 1 <= size <= 30 or type(age) is not int or not 1 <= age <= 110:
-            raise ValueError("Enter the group size and the youngest guest’s age.")
-        if not slot or slot["cancelled"] or slot["paused"] or slot["remaining"] < size:
-            raise ValueError("This slot cannot fit your group. Please select another departure.")
-        held = db.execute("SELECT 1 FROM tickets WHERE visitor=? AND product=? AND hold=1", (visitor,slot["product"])).fetchone()
-        if held:
-            raise ValueError("The operator must clear your pending booking check for this experience.")
-        p = catalogue(db)[slot["product"]]
-        if p.get("mock") and data.get("confirmed") is not True:
+        if data.get("confirmed") is not True and catalogue(db).get(str(data.get("slot","")).split("/")[0],{}).get("mock"):
             raise ValueError("Confirm the mock booking on the review form.")
-        if p.get('status','published')!='published' or p.get('deleted'):
-            raise ValueError('This service is not currently available.')
-        if p.get('service_details') and not p['service_details'].get('legacy'):
-            raise ValueError('Ask this vendor to review variant eligibility and package terms before booking. Online confirmation for these services is not enabled yet.')
-        if "weight_range" in p:
-            weights=data.get("weights")
-            low,high=p["weight_range"]
-            if not isinstance(weights,list) or len(weights)!=size or any(type(w) not in (int,float) or not low<=w<=high for w in weights):
-                raise ValueError(f"Enter each guest’s weight within the mock range of {low}–{high} kg.")
-        if age < p["age"]:
-            raise ValueError(f"The minimum guest age for this demo experience is {p['age']}.")
-        total = size*p["price"]
-        discount, coupon = winback.redeem(db, visitor, data["coupon"], ref, total) if data.get("coupon") else (0, None)
-        db.execute("INSERT INTO bookings(id,visitor,slot,guests,age,total,status,discount,coupon) VALUES(?,?,?,?,?,?,?,?,?)",
-                   (ref, visitor, slot["id"], size, age, total, "Confirmed", discount, coupon))
-        db.execute('INSERT INTO booking_snapshots VALUES(?,?)', (ref,json.dumps(dict(product=p,total=total,guests=size,discount=discount,coupon=coupon))))
-        winback.booked(db, visitor)
+        slot, p = booking_check(db, visitor, data.get("slot"), size, age, data.get("weights"))
+        record_booking(db, ref, visitor, slot, p, size, age, data.get("coupon"))
     elif action == "question":
         routed_vendor = vendor_desk.owner(product, db) if product else next((key for key,name in vendor_desk.vendors(db).items() if data.get("context","").startswith(name+" · ")), "")
         ref = data.get("query_ref")
@@ -327,6 +352,38 @@ def infer_vendor_reply(db, data):
     return None, False
 
 
+def queue_whatsapp(db, recipient, business, question, reply, service_until):
+    db.execute("""INSERT INTO wa_jobs(ticket,recipient,business,context,question,reply,service_until)
+        VALUES(?,?,?,'WhatsApp booking',?,?,?)""", ("bk-" + uuid.uuid4().hex, recipient, business, question[:500], reply, service_until))
+
+
+def link_reply(hold_id):
+    """Create the payment link for a quote the traveller accepted, and word the message that carries it."""
+    try:
+        url = chat_booking.issue_link(connection, hold_id)
+    except ValueError as exc:
+        return str(exc), None
+    with connection() as db:
+        hold = chat_booking.get_hold(db, hold_id)
+    return (f"Pay {chat_booking.rupees(hold['total'])} securely here: {url}\n"
+            f"Your seats are held until {chat_booking.clock(hold['expires_at'])}. "
+            "The booking is confirmed as soon as the payment succeeds. Reply NO to release the seats."), url
+
+
+def whatsapp_link(hold_id):
+    reply, _ = link_reply(hold_id)
+    with connection() as db:
+        hold = chat_booking.get_hold(db, hold_id)
+        queue_whatsapp(db, hold["recipient"], vendor_desk.vendors(db).get(hold["vendor"], "Encore"), "YES", reply, hold["service_until"])
+
+
+def notify_settlement(db, hold):
+    """Tell the traveller the payment outcome on the channel they booked from."""
+    if hold and hold["channel"] == "WhatsApp" and hold["recipient"]:
+        queue_whatsapp(db, hold["recipient"], vendor_desk.vendors(db).get(hold["vendor"], "Encore"),
+                       "Payment", chat_booking.settlement_message(hold), hold["service_until"])
+
+
 def receive_whatsapp_text(db, message, secret):
     vendor = os.environ.get("WHATSAPP_INBOUND_VENDOR")
     if os.environ.get("AIDEX_WHATSAPP_ENABLED") != "1" or vendor not in vendor_desk.vendors(db):
@@ -350,6 +407,15 @@ def receive_whatsapp_text(db, message, secret):
     deadline = min(now, received) + 86400
     visitor = "WA-" + hmac.new(secret.encode(), recipient.encode(), hashlib.sha256).hexdigest()[:40]
     business = vendor_desk.vendors(db)[vendor]
+    if len(content) <= 500:
+        product = vendor_desk.PRIMARY.get(vendor) if vendor_desk.PRIMARY.get(vendor) in catalogue(db, vendor) else next(iter(catalogue(db, vendor, False)), "")
+        booking = chat_booking.turn(db, visitor, vendor, product, content, "WhatsApp", recipient, deadline)
+        if booking:
+            db.execute("INSERT OR IGNORE INTO wa_inbound VALUES(?)",(message_id,))
+            if booking["issue_link"]:
+                return booking["issue_link"]
+            queue_whatsapp(db, recipient, business, content, booking["reply"], deadline)
+            return None
     data={"action":"vendor-answer","vendor":vendor,"visitor":visitor,"question":content,"channel":"WhatsApp","trip":"WhatsApp enquiry"}
     candidate, model_attempted = infer_vendor_reply(db,data) if len(content)<=500 else (None, False)
     if not db.execute("INSERT OR IGNORE INTO wa_inbound VALUES(?)",(message_id,)).rowcount:
@@ -370,6 +436,21 @@ def receive_whatsapp_text(db, message, secret):
             vendor_desk.queue_reply(db, ref, vendor, visitor, "WhatsApp", reply)
     db.execute("""INSERT INTO wa_jobs(ticket,recipient,business,context,question,reply,service_until)
         VALUES(?,?,?,'WhatsApp enquiry',?,?,?)""", (ref, recipient, business, content[:500], reply, deadline))
+
+
+def expire_and_notify(now=None):
+    """Release lapsed holds, cancel their unpaid gateway links and tell WhatsApp travellers."""
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        expired = chat_booking.expire_holds(db, now)
+        for hold in expired:
+            if hold["channel"] == "WhatsApp" and hold["recipient"] and hold["status"] == "awaiting_payment":
+                queue_whatsapp(db, hold["recipient"], vendor_desk.vendors(db).get(hold["vendor"], "Encore"), "Hold expired",
+                               "Your seat hold expired before payment, so the seats were released and nothing was charged. Reply BOOK to start again.",
+                               hold["service_until"])
+    for hold in expired:
+        chat_booking.cancel_link(hold)
+    return expired
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -484,7 +565,9 @@ class Handler(BaseHTTPRequestHandler):
                                     continue
                                 db.commit()
                                 with connection() as incoming:
-                                    receive_whatsapp_text(incoming, message, secret)
+                                    pending_link = receive_whatsapp_text(incoming, message, secret)
+                                if pending_link:
+                                    whatsapp_link(pending_link)
                         for event in value.get("statuses", []):
                             state = event.get("status")
                             prior = {"sent": ("sending","review","accepted"), "failed": ("sending","review","accepted","sent"),
@@ -503,6 +586,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if urlparse(self.path).path == "/webhooks/whatsapp":
             self.whatsapp_webhook();return
+        pay = re.fullmatch(r"/pay/(H[0-9a-f]{15})", urlparse(self.path).path)
+        if pay:
+            self.mock_payment(pay[1]);return
         if not self.trusted_request(): return
         url = urlparse(self.path)
         tracked = re.fullmatch(r"/r/([A-Za-z0-9_-]{8,40})", url.path)
@@ -579,9 +665,69 @@ class Handler(BaseHTTPRequestHandler):
             body = body.replace(b"<!-- adventure-categories -->", CATEGORY_NAV)
         self.send_content(200,mimetypes.guess_type(file.name)[0] or "application/octet-stream",body)
 
+    def razorpay_webhook(self):
+        if chat_booking.gateway_name() != "razorpay":
+            self.api(404, {"error": "Webhook unavailable."});return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 1_000_000:
+                raise ValueError("Invalid payload length.")
+            body = self.rfile.read(length)
+            if not chat_booking.verify_razorpay(body, self.headers.get("X-Razorpay-Signature", "")):
+                self.api(403, {"error": "Invalid webhook signature."});return
+            payload = json.loads(body)
+            if not isinstance(payload, dict):
+                raise ValueError("Unexpected payload.")
+            with connection() as db:
+                db.execute("BEGIN IMMEDIATE")
+                settled = chat_booking.razorpay_event(db, payload, self.headers.get("X-Razorpay-Event-Id", ""))
+                notify_settlement(db, settled)
+            self.api(200, {"ok": True})
+        except (ValueError, TypeError, AttributeError):
+            self.api(400, {"error": "Invalid webhook payload."})
+        except sqlite3.OperationalError:
+            self.api(503, {"error": "Retry notification."})
+
+    def mock_payment(self, hold_id):
+        """Demo stand-in for the gateway's hosted page. Disabled whenever Razorpay is configured."""
+        token = parse_qs(urlparse(self.path).query).get("t", [""])[0]
+        with connection() as db:
+            hold = chat_booking.get_hold(db, hold_id)
+        if (chat_booking.gateway_name() != "mock" or not hold or hold["gateway"] != "mock" or not hold["pay_token"]
+                or not hmac.compare_digest(token.encode(), hold["pay_token"].encode())):
+            self.send_error(404);return
+        product = PRODUCT.get(hold["product"], {}).get("name") or hold["product"]
+        day, at = hold["slot"].split("/")[1:3]
+        if self.command == "POST":
+            with connection() as db:
+                db.execute("BEGIN IMMEDIATE")
+                fresh = chat_booking.get_hold(db, hold_id)
+                if fresh["status"] == "awaiting_payment" and fresh["expires_at"] > time.time():
+                    settled = chat_booking.settle(db, hold_id, fresh["total"] * 100, "mockpay_" + uuid.uuid4().hex[:12])
+                    notify_settlement(db, settled)
+                hold = chat_booking.get_hold(db, hold_id)
+        if hold["status"] == "awaiting_payment" and hold["expires_at"] > time.time():
+            action = (f'<form method="post" action="/pay/{escape(hold_id)}?t={escape(token)}">'
+                      f'<button>Simulate successful payment of {escape(chat_booking.rupees(hold["total"]))}</button></form>'
+                      '<p><small>Demo gateway. No money moves and no card details are collected.</small></p>')
+        elif hold["status"] == "paid":
+            action = f'<p><b>Paid.</b> Booking {escape(hold["booking"] or "")} is confirmed. You can close this tab.</p>'
+        else:
+            action = "<p>This payment link is no longer active. Ask the chat to book again.</p>"
+        page = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+                f'<title>Encore demo payment</title><body style="font-family:system-ui;max-width:28rem;margin:3rem auto;padding:0 1rem">'
+                f'<h1>Encore demo payment</h1><p>{escape(product)}<br>{escape(chat_booking.pretty_day(day))} at {escape(at)} · '
+                f'{hold["guests"]} guest(s)</p><p><b>{escape(chat_booking.rupees(hold["total"]))}</b></p>{action}</body>')
+        self.send_content(200, "text/html; charset=utf-8", page.encode())
+
     def do_POST(self):
         if self.path == "/webhooks/whatsapp":
             self.whatsapp_webhook();return
+        if self.path == "/webhooks/razorpay":
+            self.razorpay_webhook();return
+        pay = re.fullmatch(r"/pay/(H[0-9a-f]{15})", urlparse(self.path).path)
+        if pay:
+            self.mock_payment(pay[1]);return
         if not self.trusted_request(): return
         if self.path != "/api/action": self.send_error(404);return
         try:
@@ -625,6 +771,15 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 if str(data.get("action","")).startswith("workspace-"):
                     result=workspace_services.handle(db,data["vendor"],data)
+                elif data.get("action")=="chat-booking":
+                    vendor=data.get("vendor","")
+                    product=data.get("product","")
+                    if vendor not in vendor_desk.vendors(db) or (product and (product not in catalogue(db) or vendor_desk.owner(product, db)!=vendor)):
+                        raise ValueError("Open a vendor conversation to book.")
+                    booking=chat_booking.turn(db,visitor,vendor,product,clean(data.get("text"),500),"Encore chat")
+                    result={"handled":bool(booking),**(booking or {}),"active":chat_booking.active(db,visitor,vendor)}
+                elif data.get("action")=="chat-booking-status":
+                    result=chat_booking.status(db,clean(data.get("hold"),40),visitor)
                 elif data.get("action")=="winback-optin":
                     if data.get("opt_in") is True:
                         recipient = data["_wa_recipient"]
@@ -701,6 +856,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     change(db,data,visitor)
                     result={"ok":True}
+            if data.get("action")=="chat-booking" and result.get("issue_link"):
+                result["reply"], result["link"] = link_reply(result.pop("issue_link"))
+            result.pop("issue_link", None)
             self.api(200,result)
         except sqlite3.OperationalError:
             self.api(503,{"error":"The workspace is temporarily unavailable. Please retry."})
@@ -719,6 +877,14 @@ if __name__ == "__main__":
                     print("Win-back run failed:", exc, file=sys.stderr, flush=True)
                 time.sleep(float(os.environ.get("WINBACK_TICK_SECONDS", "30")))
         threading.Thread(target=winback_loop, daemon=True).start()
+    def hold_sweeper():
+        while True:
+            try:
+                expire_and_notify()
+            except sqlite3.Error as exc:
+                print("Hold sweep failed:", exc, file=sys.stderr, flush=True)
+            time.sleep(30)
+    threading.Thread(target=hold_sweeper, daemon=True).start()
     port=int(sys.argv[1]) if len(sys.argv)>1 else 8787
     print(f"Adventure storefront running at http://127.0.0.1:{port}",flush=True)
     ThreadingHTTPServer(("127.0.0.1",port), Handler).serve_forever()

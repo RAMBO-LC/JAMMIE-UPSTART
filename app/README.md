@@ -105,6 +105,29 @@ Open Encore on the customer storefront, ask “I want to do bungee jumping”, p
 
 Encore Guide and the vendor assistants use the same Groq endpoint and model settings above. Guide searches return catalogue categories. Vendor chats use the selected operator’s approved facts and live inventory. Replies show the model ID when the server accepts Groq’s result. Literal category search and vendor rules also work offline or on fallback.
 
+## Chat booking with payment
+
+In a vendor chat (web or WhatsApp), say “book” or “book for 3 people, youngest 21, tomorrow”. The assistant:
+
+1. Asks for anything missing: group size, youngest age, and each guest's weight for weight-limited experiences.
+2. Lists only departures from live inventory that can seat the whole group, after age and weight rules pass.
+3. Holds the chosen departure's seats for 20 minutes (`ENCORE_HOLD_MINUTES`) and quotes the exact total. Held seats are unavailable to everyone else, including the booking form.
+4. Sends a payment link only after the traveller replies YES to that quote. Any other reply repeats the question. NO releases the seats.
+5. Confirms the booking only when the gateway reports the link as paid. The departure is rechecked at that moment. If it closed or filled, the traveller is told and the operator gets a refund follow-up. A wrong amount goes to the operator instead of booking.
+
+Expired holds stop counting immediately and a background sweep marks them expired every 30 seconds, cancels their unpaid Razorpay links and tells WhatsApp travellers. The assistant never charges anyone: the traveller pays on the gateway's hosted page. No saved cards, tokens, mandates or recurring payments are used. The logic lives in `chat_booking.py`, and `python3 -m unittest -v test_chat_booking` covers it.
+
+| Setting | Purpose |
+|---|---|
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Create [Payment Links](https://razorpay.com/docs/api/payments/payment-links/create-standard/). Use test-mode keys until you go live. |
+| `RAZORPAY_WEBHOOK_SECRET` | Verifies `X-Razorpay-Signature` on `POST /webhooks/razorpay`. Subscribe the webhook to `payment_link.paid`, `payment_link.expired` and `payment_link.cancelled`. |
+| `ENCORE_PUBLIC_URL` | Public base URL. Used for the post-payment redirect (https only) and demo payment links. |
+| `ENCORE_HOLD_MINUTES` | Hold length, default 20. Razorpay needs at least 16 because its links must expire at least 15 minutes ahead. |
+| `ENCORE_TIMEZONE` | Time zone for hold deadlines in messages, default `Asia/Kolkata`. |
+| `ENCORE_MOCK_PAYMENTS` | Set to `1` to allow the demo gateway outside demo mode. |
+
+Without all three Razorpay variables, demo mode uses a built-in demo gateway. Its link opens `/pay/<hold>` with a **Simulate successful payment** button. No money moves. The demo gateway switches off as soon as Razorpay is configured. In gateway or Firebase mode without Razorpay, the assistant says online payment is not set up.
+
 ## WhatsApp win-back offers
 
 A traveller who opts in (the **Send me WhatsApp offers** box in the chat sidebar) and then has an unsatisfying chat receives up to three offers on WhatsApp. A chat counts as unsatisfying after a 👎 on **Was this chat helpful?**, or when a vendor-chat message is clearly negative, such as “this bot is useless” or “bakwas”. Opting in up to 24 hours after a bad chat also starts the sequence. The rules are deterministic and live in `winback.py`.
